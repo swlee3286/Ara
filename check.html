@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>1단계 지도 확인</title>
+    <link rel="stylesheet" href="/src/check/style.css" />
+  </head>
+  <body>
+    <main id="map">
+      <canvas aria-label="위에서 본 도로 지도"></canvas>
+      <div id="modes" role="group" aria-label="도로 색으로 볼 것"></div>
+      <div id="zoom">
+        <button type="button" data-zoom="in" aria-label="확대">+</button>
+        <button type="button" data-zoom="out" aria-label="축소">−</button>
+        <button type="button" data-zoom="all" aria-label="지도 전체 보기">전체</button>
+      </div>
+      <div id="legend"></div>
+      <div id="credit"></div>
+    </main>
+    <aside id="panel">
+      <header>
+        <h1>1단계 지도 확인</h1>
+        <button type="button" id="fold" aria-expanded="false"></button>
+      </header>
+      <nav id="tabs"></nav>
+      <section id="content"></section>
+    </aside>
+    <script type="module" src="/src/check/main.ts"></script>
+  </body>
+</html>

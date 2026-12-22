@@ -1,0 +1,22 @@
+{
+  "name": "ara-driving-test",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "description": "우리 동네 도로주행시험 게임",
+  "scripts": {
+    "map": "tsx scripts/build-map.ts",
+    "dev": "vite",
+    "build": "npm run map && npm run typecheck && vite build",
+    "typecheck": "tsc --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "@types/node": "^22.20.8",
+    "tsx": "^4.23.16",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.5",
+    "vite-plugin-singlefile": "^2.3.4",
+    "vitest": "^5.1.2"
+  }
+}
