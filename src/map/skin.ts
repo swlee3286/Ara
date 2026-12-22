@@ -72,8 +72,10 @@ export function groundSkin(light: Light, { ground }: Textures, rest: ShaderMater
         vec3 view = normalize(vSpot - cameraPosition);
         float grazing = 1.0 - abs(view.z);
         grazing *= grazing * grazing;
-        float glare = pow(max(dot(vec3(view.xy, -view.z), SUN_WAY), 0.0), 12.0) * lit;
-        c = mix(c, vec3(0.50, 0.60, 0.72) + vec3(1.0, 0.86, 0.66) * glare * 1.2, grazing * grazing * 0.26);
+        float glare = max(dot(vec3(view.xy, -view.z), SUN_WAY), 0.0);
+        glare *= glare * glare;
+        glare *= glare;
+        c = mix(c, vec3(0.50, 0.60, 0.72) + vec3(1.0, 0.86, 0.66) * glare * glare * lit * 1.2, grazing * grazing * 0.26);
       }`,
   });
 }

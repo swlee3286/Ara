@@ -106,8 +106,6 @@ export class World {
   private readonly sky: Mesh;
   private readonly floor: Mesh;
   private readonly spot = { x: Infinity, y: Infinity };
-  private readonly shade: { screen: Color; mirror: Color };
-  private readonly tint: { value: Color };
   private readonly shadow: SunShadow;
   private detail: Detail = { range: 1, leaves: 1, shadow: 4096 };
 
@@ -119,10 +117,7 @@ export class World {
   ) {
     const { scene } = this;
     scene.matrixAutoUpdate = false;
-    // 거울에 비친 그림은 색을 다루는 방식이 달라 같은 어둡기로 보이게 값을 바꾼다.
-    const mirror = new Color(...SHADED);
-    this.shade = { screen: mirror.clone().convertLinearToSRGB(), mirror };
-    this.tint = { value: this.shade.screen };
+    const tint = { value: new Color(...SHADED).convertLinearToSRGB() };
 
     const shadow = (this.shadow = new SunShadow(renderer, REACH, 330, this.detail.shadow));
     const light = (this.light = {
@@ -142,14 +137,14 @@ export class World {
     this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
     this.addWritings(shapes.writings, letters, letterSkin(light, letters.texture, letters.size));
 
-    this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, this.tint, onceOnLand, vertex));
+    this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
     scene.add(...this.forest.meshes);
 
     this.sheet = new Sheet(shapes.ground);
     const bare = { stencilWrite: true, stencilRef: 0, stencilFuncMask: MARK.bare, stencilFunc: NotEqualStencilFunc, stencilWriteMask: MARK.bare, stencilZPass: ZeroStencilOp };
     this.put(this.sheet.geometry, groundSkin(light, textures, { ...bare, depthTest: false, depthWrite: false }), ORDER.ground);
-    this.put(shapes.shadows.build(), farShadeSkin(light, this.tint, onceOnLand), ORDER.shade);
+    this.put(shapes.shadows.build(), farShadeSkin(light, tint, onceOnLand), ORDER.shade);
     this.put(
       shapes.openings.build(),
       new MeshBasicMaterial({
@@ -227,7 +222,6 @@ export class World {
 
   /** 거울에 비칠 그림을 그리는 동안 켠다. */
   set mirrored(on: boolean) {
-    this.tint.value = on ? this.shade.mirror : this.shade.screen;
     for (const part of this.parts) part.object.visible = on ? part.close : part.seen;
   }
 

@@ -67,7 +67,7 @@ export class Drive {
     const letters = new Letters(shapes.writings, sharp);
     this.world = new World(this.renderer, shapes, letters, sharp);
     this.roads = shapes.roads;
-    const cabin = new CabinLight(this.renderer, 1024);
+    const cabin = new CabinLight(this.renderer);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
     this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures);
     this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls));

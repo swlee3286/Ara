@@ -178,8 +178,7 @@ export function makeSky(light: Light, picture: Texture): Mesh {
           vec3 c = textureLod(skyMap, at, 0.0).rgb;
           float s = max(dot(way, SUN_WAY), 0.0);
           c += vec3(1.0, 0.93, 0.8) * (smoothstep(0.99985, 0.99996, s) * 30.0 + pow(s, 900.0) * 3.0);
-          gl_FragColor = vec4(tone(c), 1.0);
-          #include <colorspace_fragment>
+          gl_FragColor = vec4(shown(c), 1.0);
         }`,
     }),
   );

@@ -72,10 +72,14 @@ const vec3 HAZE = vec3(0.60, 0.73, 0.86);
 float noise2(vec2 p) {
   return texture2D(noiseMap, p * 0.015625).r;
 }
-/** 필름처럼 밝은 곳은 부드럽게 눌러 주고 어두운 곳은 조금 더 깊게 한다. */
-vec3 tone(vec3 c) {
-  c *= 0.86;
-  return clamp((c * (2.51 * c + 0.03)) / (c * (2.43 * c + 0.59) + 0.14), 0.0, 1.0);
+/**
+ * 필름처럼 밝은 곳은 부드럽게 눌러 주고 어두운 곳은 조금 더 깊게 해서 화면에 넣을 값(sRGB)으로 바꾼다.
+ * 필름 곡선과 sRGB 변환을 따로 하면 느린 거듭제곱이 세 번 들어서, 둘을 합친 곡선을 1/255 안에서 어림했다.
+ */
+vec3 shown(vec3 c) {
+  c = abs(c);
+  vec3 s = sqrt(c);
+  return (5.0328 * c - 0.0910 * s) / (5.0836 * c - 0.5334 * s + 1.0);
 }
 /** 멀수록 하늘빛이 섞인다. */
 vec3 air(vec3 c, vec3 spot) {
@@ -83,7 +87,10 @@ vec3 air(vec3 c, vec3 spot) {
   float d = length(way);
   float s = max(dot(way, SUN_WAY) / d, 0.0);
   s *= s * s;
-  return mix(HAZE + vec3(0.42, 0.30, 0.14) * s * s, c, exp(-pow(d * 0.00046, 1.18)));
+  // exp(-pow(km * 0.46, 1.18))을 어림한 식
+  float km = d * 0.001;
+  float clear = (1.0 - 0.0996 * km) / (1.0 + km * (0.2004 + km * (0.1183 + km * 0.0154)));
+  return mix(HAZE + vec3(0.42, 0.30, 0.14) * s * s, c, clear);
 }
 /** 유리에 비치는 하늘과 건너편 건물 */
 vec3 mirrored(vec3 way, float blur) {
@@ -140,8 +147,7 @@ export function daylit(light: Light, { vertexHead = '', vertexBody = '', head = 
         vec3 c;
         float alpha = 1.0;
         ${body}
-        gl_FragColor = vec4(tone(${hazy ? 'air(c, vSpot)' : 'c'}), alpha);
-        #include <colorspace_fragment>
+        gl_FragColor = vec4(shown(${hazy ? 'air(c, vSpot)' : 'c'}), alpha);
       }`,
   });
 }

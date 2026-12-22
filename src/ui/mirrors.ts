@@ -1,5 +1,5 @@
 /** 룸미러와 사이드미러에 비치는 풍경. 한 번에 하나씩 돌아가며 새로 그린다. */
-import { Mesh, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector3, WebGLRenderTarget, type Camera, type Material, type Texture, type WebGLRenderer } from 'three';
+import { Mesh, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderTarget, type Camera, type Material, type Texture, type WebGLRenderer } from 'three';
 import type { Light } from '../map/light';
 import type { World } from '../map/world';
 import { buildFlanks, buildRear } from './body';
@@ -55,7 +55,6 @@ export class Mirrors {
   constructor(light: Light, ride: Ride) {
     const make = (body: Mesh, w: number, h: number, wide: number, at: [number, number, number], yaw: number, pitch: number): Mirror => {
       const target = new WebGLRenderTarget(w, h, { stencilBuffer: true, samples: 4 });
-      target.texture.colorSpace = SRGBColorSpace;
       const tall = 2 * Math.atan(Math.tan((wide * degrees) / 2) / (w / h));
       const camera = new PerspectiveCamera(tall / degrees, w / h, 0.4, 12000);
       return { camera, target, at: new Vector3(...at), way: aim(yaw * degrees, pitch * degrees), body };

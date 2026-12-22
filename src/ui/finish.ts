@@ -30,7 +30,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { BRIGHT, DAYLIGHT, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
+import { BRIGHT, DAYLIGHT, glsl, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
 import { LAYER, PAINT } from '../map/mesh';
 import { random } from '../map/random';
 import { SunShadow } from '../map/shadow';
@@ -42,6 +42,7 @@ const AMBIENT = [0.05, 0.05, 0.052];
 /** 차 안 그림자 지도가 담는 자리(운전자 눈에서)와 넓이 */
 const MIDDLE = new Vector3(0.62, -0.36, -0.12);
 const REACH = 1.15;
+const DENSITY = 1024;
 
 /** 감촉마다(FINISHES 순서): 결 무늬가 1m에 되풀이되는 횟수, 결의 깊이, 비치는 것의 흐림, 마주 볼 때 비치는 정도 */
 const TOUCH = `const vec4 TOUCH[6] = vec4[6](
@@ -99,6 +100,8 @@ function grainTexture(): DataTexture {
 export interface Ride {
   carWay: IUniform<Matrix3>;
   carSpot: IUniform<Vector3>;
+  /** 차를 기준으로 본 해의 방향 */
+  carSun: IUniform<Vector3>;
   cabinMap: IUniform;
   cabinFrom: IUniform<Matrix4>;
   grainMap: IUniform<Texture>;
@@ -111,12 +114,9 @@ export class CabinLight {
   private readonly blank = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
   private drawn = '';
 
-  constructor(
-    private readonly renderer: WebGLRenderer,
-    density: number,
-  ) {
-    this.shadow = new SunShadow(renderer, REACH, 2.4, density);
-    this.ride = { carWay: { value: new Matrix3() }, carSpot: { value: new Vector3() }, cabinMap: this.shadow.map, cabinFrom: this.shadow.from, grainMap: { value: grainTexture() } };
+  constructor(private readonly renderer: WebGLRenderer) {
+    this.shadow = new SunShadow(renderer, REACH, 2.4, DENSITY);
+    this.ride = { carWay: { value: new Matrix3() }, carSpot: { value: new Vector3() }, carSun: { value: new Vector3() }, cabinMap: this.shadow.map, cabinFrom: this.shadow.from, grainMap: { value: grainTexture() } };
   }
 
   /** 빛을 막는 것. 움직이는 것은 돌려받은 것의 matrix를 함께 바꿔 준다. */
@@ -131,7 +131,8 @@ export class CabinLight {
   update(eye: Vector3, body: Quaternion, heading: number, moved: number): void {
     this.ride.carSpot.value.copy(eye);
     this.ride.carWay.value.setFromMatrix4(new Matrix4().makeRotationFromQuaternion(body));
-    const key = `${heading.toFixed(2)},${moved.toFixed(2)},${this.shadow.density}`;
+    this.ride.carSun.value.copy(sunDirection()).applyQuaternion(body.clone().invert());
+    const key = `${heading.toFixed(2)},${moved.toFixed(2)}`;
     if (key === this.drawn) return;
     this.drawn = key;
     this.shadow.scene.updateMatrixWorld(true);
@@ -247,7 +248,8 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       varying vec3 vOpen;
       varying float vLit;
       varying vec3 vSheen;
-      flat varying int vTouch;
+      flat varying vec4 vTouch;
+      flat varying vec3 vShine;
       ${LIGHTS}
       ${TOUCH}
       ${indoors ? OUTSIDE : ''}
@@ -256,7 +258,9 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vSpot = spot.xyz;
         vFacing = mat3(modelMatrix) * normal;
         vPaint = ${PAINT};
-        vTouch = int(${LAYER});
+        int kind = int(${LAYER});
+        vTouch = TOUCH[kind];
+        vShine = SHINE[kind];
         vOpen = ${baked ? 'texelFetch(openMap, ivec2(gl_VertexID % 256, gl_VertexID / 256), 0).rgb' : 'vec3(0.0)'};
         // 건물과 나무의 그림자는 크기가 커서 꼭짓점마다 살펴도 충분하다.
         vLit = ${sunny ? 'sunlit(carSpot + carWay * vSpot, vec3(0.0))' : '0.0'};
@@ -267,7 +271,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vec3 way = reflect(view, n);
         float graze = 1.0 - max(-dot(view, n), 0.0);
         graze *= graze * graze * graze * graze;
-        vSheen = (TOUCH[vTouch].w + SHINE[vTouch].x * graze) * ${indoors ? 'mix(vOpen * 0.5, skylight(carWay * way) * 1.3, outside(vSpot, way))' : 'skylight(carWay * way) * 1.3'};
+        vSheen = (vTouch.w + vShine.x * graze) * ${indoors ? 'mix(vOpen * 0.5, skylight(carWay * way) * 1.3, outside(vSpot, way))' : 'skylight(carWay * way) * 1.3'};
         gl_Position = projectionMatrix * (viewMatrix * spot);
       }`,
     fragmentShader: `
@@ -277,19 +281,20 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       varying vec3 vOpen;
       varying float vLit;
       varying vec3 vSheen;
-      flat varying int vTouch;
+      flat varying vec4 vTouch;
+      flat varying vec3 vShine;
       uniform mat3 carWay;
+      uniform vec3 carSun;
       uniform sampler2D grainMap;
       uniform sampler2DShadow cabinMap;
       uniform mat4 cabinFrom;
       ${DAYLIGHT}
-      ${TOUCH}
 
       /** 차체가 햇빛을 가리지 않는 정도 */
       float indoors(vec3 p, vec3 n) {
         vec3 q = (cabinFrom * vec4(p + n * 0.005, 1.0)).xyz;
         if (q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0) return 1.0;
-        vec2 t = vec2(0.7, 0.3) / float(textureSize(cabinMap, 0).x);
+        const vec2 t = vec2(0.7, 0.3) / ${DENSITY}.0;
         return 0.5 * (textureLod(cabinMap, vec3(q.xy + t, q.z - 0.0002), 0.0) + textureLod(cabinMap, vec3(q.xy - t, q.z - 0.0002), 0.0));
       }
 
@@ -300,35 +305,43 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vec3 view = normalize(vSpot - cameraPosition);
         if (dot(n, view) > 0.0) n = -n;
         vec3 even = n;
-        vec4 touch = TOUCH[vTouch];
-        vec3 shine = SHINE[vTouch];
-        if (touch.x > 0.0) {
+        bool rough = vTouch.x > 0.0;
+        bool metal = vTouch.w > 0.3;
+        if (rough) {
           // 플라스틱, 가죽, 천의 잔 결
           vec3 a = abs(n);
           bool ahead = a.x > a.y && a.x > a.z;
           bool above = !ahead && a.z >= a.y;
-          vec2 g = texture2D(grainMap, (ahead ? vSpot.yz : above ? vSpot.xy : vSpot.xz) * touch.x).rg * 2.0 - 1.004;
-          g *= touch.y;
+          vec2 g = texture2D(grainMap, (ahead ? vSpot.yz : above ? vSpot.xy : vSpot.xz) * vTouch.x).rg * 2.0 - 1.004;
+          g *= vTouch.y;
           n = normalize(n + (ahead ? vec3(0.0, g) : above ? vec3(g, 0.0) : vec3(g.x, 0.0, g.y)));
         }
-        vec3 there = carWay * n;
-        float facing = dot(there, SUN_WAY);
+        float facing = max(dot(n, carSun), 0.0);
         float lit = ${!sunny ? '0.0' : indoors ? 'facing > 0.0 && vLit > 0.0 ? vLit * indoors(vSpot, even) : 0.0' : 'vLit'};
-        vec3 sky = ${baked ? 'vOpen' : `skylight(there) * ${(open as number).toFixed(3)}${indoors ? ' * smoothstep(-0.95, -0.15, vSpot.z)' : ''}`};
-        vec3 c = vPaint * (SUN * max(facing, 0.0) * lit + sky) * (vTouch == 3 ? 0.25 : 1.0);
+        vec3 sky = ${baked ? 'vOpen' : `skylight(carWay * n) * ${(open as number).toFixed(3)}${indoors ? ' * smoothstep(-0.95, -0.15, vSpot.z)' : ''}`};
+        vec3 c = vPaint * (SUN * facing * lit + sky) * (metal ? 0.25 : 1.0);
 
-        vec3 far = carWay * reflect(view, n);
-        float glint = pow(max(dot(far, SUN_WAY), 0.0), shine.y) * shine.z * lit;
-        if (vTouch < 3) {
-          c += vSheen + SUN * glint;
+        vec3 way = reflect(view, n);
+        vec3 glint = vec3(0.0);
+        if (lit > 0.0) glint = SUN * (pow(max(dot(way, carSun), 0.0), vShine.y) * vShine.z * lit);
+        if (rough) {
+          c += vSheen + glint;
         } else {
           float graze = 1.0 - max(-dot(view, n), 0.0);
           graze *= graze * graze * graze * graze;
-          vec3 image = ${indoors ? 'mix(sky * 0.5, mirrored(far, touch.z), outside(vSpot, reflect(view, n)))' : 'mirrored(far, touch.z)'};
-          c += (image * (touch.w + shine.x * graze) + SUN * glint) * (vTouch == 3 ? vPaint : vec3(1.0));
+          vec3 image = mirrored(carWay * way, vTouch.z);
+          ${indoors ? 'image = mix(sky * 0.5, image, outside(vSpot, way));' : ''}
+          c += (image * (vTouch.w + vShine.x * graze) + glint) * (metal ? vPaint : vec3(1.0));
         }
-        gl_FragColor = vec4(tone(c), 1.0);
-        #include <colorspace_fragment>
+        gl_FragColor = vec4(shown(c), 1.0);
       }`,
   });
 }
+
+/** 화면에 넣을 값으로 이미 그려 둔 그림을 그대로 붙인다: 거울에 비친 모습, 계기판과 가운데 화면 */
+export const pictureSkin = (map: Texture, tint: readonly number[] = [1, 1, 1]): ShaderMaterial =>
+  new ShaderMaterial({
+    uniforms: { map: { value: map } },
+    vertexShader: 'varying vec2 vUv;\nvoid main() {\n  vUv = uv;\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    fragmentShader: `uniform sampler2D map;\nvarying vec2 vUv;\nvoid main() {\n  gl_FragColor = vec4(texture2D(map, vUv).rgb * ${glsl(tint)}, 1.0);\n}`,
+  });

@@ -1,5 +1,5 @@
 /** 계기판과 가운데 화면. 속도, 기어, 방향지시등, 경고등, 시각을 그림판에 그려 운전석에 붙인다. */
-import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three';
+import { CanvasTexture, LinearFilter } from 'three';
 import type { Gear, Side } from '../car/car';
 
 const W = 768;
@@ -32,7 +32,6 @@ class Screen {
     canvas.height = h;
     this.ctx = canvas.getContext('2d')!;
     this.texture = new CanvasTexture(canvas);
-    this.texture.colorSpace = SRGBColorSpace;
     this.texture.minFilter = LinearFilter;
     this.texture.generateMipmaps = false;
   }

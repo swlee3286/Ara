@@ -7,7 +7,7 @@ import type { Light } from '../map/light';
 import { buildBody } from './body';
 import { buildCabin, CLUSTER, FACE, MIRRORS, SCREEN, stalk, TOWARD, type MirrorName } from './cabin';
 import { Clock, Cluster, type Dials } from './cluster';
-import { carSkin, type CabinLight } from './finish';
+import { carSkin, pictureSkin, type CabinLight } from './finish';
 import { oval, place, roundRect, type Outline } from './model';
 import { buildWheel } from './wheel';
 
@@ -28,7 +28,6 @@ function sheet(outline: Outline, w: number, h: number, flipped = false): BufferG
   for (let i = 0; i < p.count; i++) uv.setXY(i, 0.5 + ((flipped ? -1 : 1) * p.getX(i)) / w, 0.5 + p.getY(i) / h);
   return shape;
 }
-
 
 export class Cockpit {
   readonly scene = new Scene();
@@ -61,13 +60,13 @@ export class Cockpit {
     this.add(new Mesh(stalk(-1), touch), ORDER.wheel);
 
     for (const [name, { at, w, h, round }] of Object.entries(MIRRORS) as [MirrorName, (typeof MIRRORS)[MirrorName]][]) {
-      this.add(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), new MeshBasicMaterial({ map: mirrors[name], color: '#e6ebf0' })), ORDER.screens, place(at, FACE));
+      this.add(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), pictureSkin(mirrors[name], [0.9, 0.92, 0.94])), ORDER.screens, place(at, FACE));
     }
-    this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), new MeshBasicMaterial({ map: this.cluster.texture })), ORDER.screens, place(CLUSTER.at, FACE));
+    this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), pictureSkin(this.cluster.texture)), ORDER.screens, place(CLUSTER.at, FACE));
 
     const [w, h] = [SCREEN.w - 0.012, SCREEN.h - 0.012];
     const lift = new Matrix4().makeTranslation(0, 0, 0.0004);
-    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), new MeshBasicMaterial({ map: this.clock.texture })), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
+    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), pictureSkin(this.clock.texture)), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
 
     // 사이드미러에 달린 방향지시등
     const lamp = (name: 'left' | 'right') => {
