@@ -27,10 +27,9 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { CELL, type Cells } from './cells';
-import { daylit, glsl, SHADOWS, SUN, sunDirection, type Light } from './light';
+import { daylit, glsl, REACH, SHADOWS, SUN, sunDirection, type Light } from './light';
 import { lampShape } from './models';
 import type { Plant, PlantKind, Plants } from './plants';
-import { REACH } from './shadow';
 import { plainSkin } from './skin';
 import { leafTexture, SIZE, treeShape, TREES, type TreeKind } from './trees';
 

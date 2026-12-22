@@ -59,7 +59,8 @@ export class Hud {
       this.until = 0;
       this.toast.classList.remove('on');
     }
-    if (this.road.textContent !== road) this.road.textContent = road;
+    // 이름 없는 길로 들어서면 앞의 이름이 그대로 옅어지며 사라진다.
+    if (road && this.road.textContent !== road) this.road.textContent = road;
     this.road.classList.toggle('on', road !== '');
 
     const done = READY.map((step) => step.done(car));

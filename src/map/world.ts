@@ -9,6 +9,7 @@ import {
   NotEqualStencilFunc,
   ReplaceStencilOp,
   Scene,
+  Vector3,
   WebGLRenderTarget,
   ZeroStencilOp,
   type BufferGeometry,
@@ -19,7 +20,7 @@ import {
 import { CELL, Cells } from './cells';
 import { Forest } from './forest';
 import type { Letters } from './letters';
-import { noiseTexture, SHADED, sunDirection, type Light } from './light';
+import { noiseTexture, REACH, SHADED, sunDirection, type Light } from './light';
 import { MeshBuilder, WHITE } from './mesh';
 import { SunShadow } from './shadow';
 import type { Shapes } from './shapes';
@@ -33,8 +34,9 @@ import type { Writing } from './writing';
 const RANGE = { cells: 1750, hills: 4200, small: 340, stains: 260, near: 260, far: 800 };
 /** 거울에는 이보다 먼 구역을 그리지 않는다. */
 const MIRROR_RANGE = 620;
-/** 그림자를 만드는 자리의 가운데를 차보다 이만큼 앞에 둔다. */
+/** 그림자를 만드는 자리의 가운데를 차보다 이만큼 앞에 두고, 이만큼 옮겨 가면 새로 만든다. */
 const AHEAD = 50;
+const STRIDE = 12;
 
 /**
  * 그리는 순서. 앞을 가리는 것부터 그리면 그 뒤에 숨은 것은 칠하지 않고 건너뛸 수 있다.
@@ -95,7 +97,7 @@ export interface Detail {
 
 export class World {
   readonly scene = new Scene();
-  private readonly light: Light;
+  readonly light: Light;
   private readonly sheet: Sheet;
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
@@ -104,8 +106,7 @@ export class World {
   private readonly spot = { x: Infinity, y: Infinity };
   private readonly shade: { screen: Color; mirror: Color };
   private readonly tint: { value: Color };
-  private readonly casters: Mesh[] = [];
-  private shadow: SunShadow;
+  private readonly shadow: SunShadow;
   private detail: Detail = { range: 1, leaves: 1, shadow: 4096 };
 
   constructor(
@@ -121,28 +122,26 @@ export class World {
     this.shade = { screen: mirror.clone().convertLinearToSRGB(), mirror };
     this.tint = { value: this.shade.screen };
 
-    this.shadow = new SunShadow(renderer, sunDirection(), this.detail.shadow);
-    this.light = {
+    const shadow = (this.shadow = new SunShadow(renderer, REACH, 330, this.detail.shadow));
+    const light = (this.light = {
       noiseMap: { value: noiseTexture() },
       sceneryMap: { value: bakeScenery(renderer) },
-      shadowMap: { value: this.shadow.map },
-      shadowFrom: { value: this.shadow.from },
-      shadowSpot: { value: this.shadow.spot },
-    };
-    const { light } = this;
+      shadowMap: shadow.map,
+      shadowFrom: shadow.from,
+      shadowSpot: { value: new Vector3(Infinity, Infinity, 1 / shadow.density) },
+    });
     const textures = paintTextures(anisotropy);
 
     const solid = wallSkin(light, textures);
     const back = casterSkin();
     for (const [cells, range] of [[shapes.cells, RANGE.cells], [shapes.hills, RANGE.hills], [shapes.small, RANGE.small]] as const) {
-      this.addCells(cells, solid, range, ORDER.solid, (geometry) => this.casters.push(new Mesh(geometry, back)));
+      this.addCells(cells, solid, range, ORDER.solid, (geometry) => shadow.add(new Mesh(geometry, back)));
     }
     this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
     this.addWritings(shapes.writings, letters, letterSkin(light, letters.texture, letters.size));
 
     this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, this.tint, onceOnLand, vertex));
-    this.casters.push(...this.forest.casters);
-    this.shadow.add(...this.casters);
+    shadow.add(...this.forest.casters);
     scene.add(...this.forest.meshes);
 
     this.sheet = new Sheet(shapes.ground);
@@ -232,15 +231,9 @@ export class World {
 
   /** 얼마나 자세히 그릴지 바꾼다. */
   tune(detail: Detail): void {
-    if (detail.shadow !== this.detail.shadow) {
-      this.shadow.dispose();
-      this.shadow = new SunShadow(this.renderer, sunDirection(), detail.shadow);
-      this.shadow.add(...this.casters);
-      this.light.shadowMap.value = this.shadow.map;
-      this.light.shadowFrom.value = this.shadow.from;
-      this.light.shadowSpot.value = this.shadow.spot;
-    }
     this.detail = detail;
+    this.shadow.density = detail.shadow;
+    this.light.shadowSpot.value.set(Infinity, Infinity, 1 / detail.shadow);
     this.spot.x = Infinity;
   }
 
@@ -263,9 +256,11 @@ export class World {
     this.floor.position.set(x, y, 0);
     this.floor.updateMatrixWorld();
     const [sx, sy] = [x + Math.cos(heading) * AHEAD, y + Math.sin(heading) * AHEAD];
-    if (this.shadow.isStale(sx, sy)) {
+    const middle = this.light.shadowSpot.value;
+    if (!(Math.hypot(sx - middle.x, sy - middle.y) < STRIDE)) {
+      middle.set(sx, sy, middle.z);
       this.forest.arrangeCasters(sx, sy);
-      this.shadow.draw(sx, sy);
+      this.shadow.draw(sunDirection(), new Vector3(sx, sy, 0));
     }
     if (Math.hypot(x - this.spot.x, y - this.spot.y) < 8) return;
     Object.assign(this.spot, { x, y });

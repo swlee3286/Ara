@@ -7,7 +7,9 @@ import { Letters } from '../map/letters';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
 import { World } from '../map/world';
-import { Cockpit, EYE, GAZE } from './cockpit';
+import { EYE, GAZE } from './cabin';
+import { Cockpit } from './cockpit';
+import { CabinLight } from './finish';
 import { Hud } from './hud';
 import { aim, inFront, Mirrors } from './mirrors';
 import { Quality } from './quality';
@@ -28,7 +30,7 @@ export class Drive {
   readonly car: Car;
   private readonly renderer: WebGLRenderer;
   private readonly world: World;
-  private readonly mirrors = new Mirrors();
+  private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
   private readonly hud = new Hud();
   private readonly keys: Keys;
@@ -60,7 +62,9 @@ export class Drive {
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const letters = new Letters(shapes.writings.map((w) => w.text), sharp);
     this.world = new World(this.renderer, shapes, letters, sharp);
-    this.cockpit = new Cockpit(this.mirrors.textures);
+    const cabin = new CabinLight(this.renderer, 1024);
+    this.mirrors = new Mirrors(this.world.light, cabin.ride);
+    this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures);
     this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls));
     this.keys = new Keys((press) => (press.do === 'pause' ? onPause() : this.press(press)));
     this.resize();
@@ -134,7 +138,7 @@ export class Drive {
       if (this.quality.measure(ms)) this.resize();
       this.move(Math.min(0.1, Math.max(0, ms / 1000)));
     }
-    if (this.running || this.stale) this.draw();
+    if (this.running || this.stale) this.draw(ms / 1000);
   };
 
   private move(dt: number): void {
@@ -175,7 +179,7 @@ export class Drive {
     return spot ? spot.road.name : junction ? this.road : '';
   }
 
-  private draw(): void {
+  private draw(dt = 0): void {
     const { car, renderer, outer, inner } = this;
     const at = new Vector3(car.x, car.y, car.z);
     const body = new Quaternion()
@@ -188,9 +192,9 @@ export class Drive {
     inner.quaternion.copy(head);
 
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
-    this.cockpit.update(car.steer, car.heading, { ...car, speed: car.speed * 3.6, lit });
+    this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
-    this.mirrors.draw(renderer, this.world, at, body, car.heading, this.stale);
+    this.mirrors.draw(renderer, this.world, at, body, this.stale);
     renderer.clear();
     inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
     this.stale = false;

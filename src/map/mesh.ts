@@ -1,5 +1,5 @@
 /** 삼각형을 모아 three.js 모양 하나로 만든다. */
-import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2, Vector3 } from 'three';
+import { Box3, BufferAttribute, BufferGeometry, Color, ShapeUtils, Sphere, Vector2, Vector3 } from 'three';
 import type { Layer } from './layers';
 import { layerIndex } from './layers';
 import { signedArea } from './geom';
@@ -135,6 +135,23 @@ export class MeshBuilder {
         this.index.push(a, b, c, a, c, d);
       }
     }
+  }
+
+  /** 꼭짓점은 함께 쓰면서 삼각형만 나눠 담은 여러 모양. ends는 조각마다 끝나는 삼각형 번호 */
+  split(ends: readonly number[]): BufferGeometry[] {
+    const all = this.build();
+    const index = all.getIndex()!.array;
+    return ends.map((end, i) => {
+      const part = new BufferGeometry();
+      for (const [name, attribute] of Object.entries(all.attributes)) part.setAttribute(name, attribute);
+      const list = index.slice((ends[i - 1] ?? 0) * 3, end * 3);
+      part.setIndex(new BufferAttribute(list, 1));
+      const box = new Box3();
+      const p = new Vector3();
+      for (const k of list) box.expandByPoint(p.fromBufferAttribute(all.getAttribute('position'), k));
+      part.boundingSphere = box.getBoundingSphere(new Sphere());
+      return part;
+    });
   }
 
   build(): BufferGeometry {

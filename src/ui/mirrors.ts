@@ -1,8 +1,10 @@
 /** 룸미러와 사이드미러에 비치는 풍경. 한 번에 하나씩 돌아가며 새로 그린다. */
-import { PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3, WebGLRenderTarget, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
+import { Mesh, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector3, WebGLRenderTarget, type Camera, type Material, type Texture, type WebGLRenderer } from 'three';
+import type { Light } from '../map/light';
 import type { World } from '../map/world';
-import { BodyScene, cabin, flanks } from './body';
-import type { MirrorName } from './cockpit';
+import { buildFlanks, buildRear } from './body';
+import { EYE, type MirrorName } from './cabin';
+import { carSkin, type Ride } from './finish';
 
 interface Mirror {
   camera: PerspectiveCamera;
@@ -12,7 +14,7 @@ interface Mirror {
   /** 차 앞쪽을 기준으로 거울이 보여 주는 방향 */
   way: Quaternion;
   /** 거울에 함께 비치는 내 차 */
-  body: BodyScene;
+  body: Mesh;
 }
 
 /** 카메라는 -z를 바라본다. 차의 앞(+x)을 보고 위(+z)가 위쪽이 되게 하는 회전 */
@@ -44,19 +46,27 @@ const degrees = Math.PI / 180;
 
 export class Mirrors {
   private readonly list: [MirrorName, Mirror][];
+  private readonly scene = new Scene();
   private next = 0;
 
-  constructor() {
-    const make = (body: BodyScene, w: number, h: number, wide: number, at: [number, number, number], yaw: number, pitch: number): Mirror => {
+  constructor(light: Light, ride: Ride) {
+    const make = (body: Mesh, w: number, h: number, wide: number, at: [number, number, number], yaw: number, pitch: number): Mirror => {
       const target = new WebGLRenderTarget(w, h, { stencilBuffer: true, samples: 4 });
       target.texture.colorSpace = SRGBColorSpace;
       const tall = 2 * Math.atan(Math.tan((wide * degrees) / 2) / (w / h));
       const camera = new PerspectiveCamera(tall / degrees, w / h, 0.4, 12000);
       return { camera, target, at: new Vector3(...at), way: aim(yaw * degrees, pitch * degrees), body };
     };
-    const [inside, outside] = [new BodyScene(cabin()), new BodyScene(flanks())];
+    const part = (skin: Material, shape: ReturnType<typeof buildRear>): Mesh => {
+      const mesh = new Mesh(shape, skin);
+      mesh.frustumCulled = false;
+      this.scene.add(mesh);
+      return mesh;
+    };
+    const inside = part(carSkin(light, ride, { open: 0.5, indoors: true, sunny: false }), buildRear());
+    const outside = part(carSkin(light, ride, { open: 1, indoors: false }), buildFlanks());
     this.list = [
-      ['room', make(inside, 512, 132, 44, [1.5, 0, 1.3], 180, -2)],
+      ['room', make(inside, 512, 132, 42, [1.5, 0, 1.3], 180, -2)],
       ['left', make(outside, 288, 184, 36, [2.0, 1.02, 0.98], 180 - 14, -3)],
       ['right', make(outside, 288, 180, 36, [2.0, -1.02, 0.98], 180 + 14, -3)],
     ];
@@ -67,21 +77,21 @@ export class Mirrors {
   }
 
   /** car는 차의 자세, p는 뒷바퀴 축 바닥 */
-  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, heading: number, all = false): void {
+  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, all = false): void {
     world.mirrored = true;
     for (let i = 0; i < (all ? this.list.length : 1); i++) {
       const [, { camera, target, at, way, body }] = this.list[this.next];
       this.next = (this.next + 1) % this.list.length;
       camera.position.copy(at).applyQuaternion(car).add(p);
       camera.quaternion.copy(car).multiply(way);
-      // 내 차는 차를 기준으로 한 자리에서 본다.
+      // 내 차는 운전자의 눈을 기준으로 한 자리에서 본다.
       const inner = camera.clone();
-      inner.position.copy(at);
+      inner.position.set(at.x - EYE.x, at.y - EYE.y, at.z - EYE.z);
       inner.quaternion.copy(way);
-      body.turn(heading);
+      for (const [, m] of this.list) m.body.visible = m.body === body;
       renderer.setRenderTarget(target);
       renderer.clear();
-      inFront(renderer, body.scene, inner, world.scene, camera);
+      inFront(renderer, this.scene, inner, world.scene, camera);
     }
     renderer.setRenderTarget(null);
     world.mirrored = false;

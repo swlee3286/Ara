@@ -4,7 +4,6 @@
  */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, ShaderMaterial, Vector3, type IUniform, type ShaderMaterialParameters } from 'three';
 import { random } from './random';
-import { REACH } from './shadow';
 import type { Pt } from './types';
 
 /** 햇빛이 오는 방향(위쪽 1m마다 옆으로 가는 거리). 남서쪽 하늘의 해 */
@@ -14,6 +13,9 @@ export const sunDirection = (): Vector3 => new Vector3(-SUN[0], -SUN[1], 1).norm
 
 /** 셰이더에 적어 넣는 상수 */
 export const glsl = (v: readonly number[]): string => `vec3(${v.map((n) => n.toFixed(5)).join(', ')})`;
+
+/** 차 둘레에서 그림자를 만드는 넓이(가운데에서 끝까지, m) */
+export const REACH = 105;
 
 type Rgb = readonly [number, number, number];
 /** 햇빛을 똑바로 받는 면, 하늘을 보는 면, 땅을 보는 면이 받는 빛 */
@@ -34,34 +36,40 @@ uniform mat4 shadowFrom;
 /** 그림자 지도의 가운데(x, y)와 한 칸의 크기 */
 uniform vec3 shadowSpot;
 const float REACH = ${REACH.toFixed(1)};
+/** 그림자 지도에서 q보다 해에 가까운 것이 없는 정도. 둘레 네 곳을 살펴 가장자리를 부드럽게 한다. */
+float uncovered(sampler2DShadow map, vec3 q, float grain) {
+  vec2 t = vec2(0.94, 0.34) * grain;
+  q.z -= 0.0002;
+  return 0.25 * (textureLod(map, vec3(q.xy - t, q.z), 0.0) + textureLod(map, vec3(q.xy + t, q.z), 0.0)
+    + textureLod(map, vec3(q.x + t.y, q.y - t.x, q.z), 0.0) + textureLod(map, vec3(q.x - t.y, q.y + t.x, q.z), 0.0));
+}
 /** 햇빛이 드는 정도. 그늘이면 0 */
 float sunlit(vec3 spot, vec3 n) {
   float d = distance(spot.xy, shadowSpot.xy);
   if (d >= REACH) return 1.0;
   vec3 q = (shadowFrom * vec4(spot + n * 0.07, 1.0)).xyz;
-  vec2 t = vec2(0.94, 0.34) * shadowSpot.z;
-  float lit = textureLod(shadowMap, vec3(q.xy + vec2(-t.x, -t.y), q.z), 0.0)
-    + textureLod(shadowMap, vec3(q.xy + vec2(t.y, -t.x), q.z), 0.0)
-    + textureLod(shadowMap, vec3(q.xy + vec2(t.x, t.y), q.z), 0.0)
-    + textureLod(shadowMap, vec3(q.xy + vec2(-t.y, t.x), q.z), 0.0);
-  return mix(lit * 0.25, 1.0, smoothstep(REACH * 0.84, REACH * 0.98, d));
+  return mix(uncovered(shadowMap, q, shadowSpot.z), 1.0, smoothstep(REACH * 0.84, REACH * 0.98, d));
+}`;
+
+/** 해와 하늘의 밝기 */
+export const LIGHTS = /* glsl */ `
+const vec3 SUN_WAY = ${glsl(sunDirection().toArray())};
+const vec3 SUN = ${glsl(BRIGHT.sun)};
+vec3 skylight(vec3 n) {
+  return mix(${glsl(BRIGHT.bounce)}, ${glsl(BRIGHT.sky)}, n.z * 0.5 + 0.5);
 }`;
 
 /** 햇빛을 받는 것들이 함께 쓰는 셰이더 조각 */
 export const DAYLIGHT = /* glsl */ `
 ${SHADOWS}
+${LIGHTS}
 uniform sampler2D noiseMap;
 uniform sampler2D sceneryMap;
-const vec3 SUN_WAY = ${glsl(sunDirection().toArray())};
-const vec3 SUN = ${glsl(BRIGHT.sun)};
 const vec3 HAZE = vec3(0.60, 0.73, 0.86);
 
 /** 부드러운 얼룩. 1마다 한 번씩 바뀐다. */
 float noise2(vec2 p) {
   return texture2D(noiseMap, p * 0.015625).r;
-}
-vec3 skylight(vec3 n) {
-  return mix(${glsl(BRIGHT.bounce)}, ${glsl(BRIGHT.sky)}, n.z * 0.5 + 0.5);
 }
 /** 필름처럼 밝은 곳은 부드럽게 눌러 주고 어두운 곳은 조금 더 깊게 한다. */
 vec3 tone(vec3 c) {
@@ -83,7 +91,7 @@ vec3 mirrored(vec3 way, float blur) {
 }`;
 
 /** 빛에 딸린 그림과 값. 모든 재질이 같은 것을 가리킨다. */
-export type Light = Record<'noiseMap' | 'sceneryMap' | 'shadowMap' | 'shadowFrom' | 'shadowSpot', IUniform>;
+export type Light = Record<'noiseMap' | 'sceneryMap' | 'shadowMap' | 'shadowFrom', IUniform> & { shadowSpot: IUniform<Vector3> };
 
 interface Daylit extends ShaderMaterialParameters {
   /** 점마다: 선언과 계산. spot(자리), facing(면이 보는 쪽), paint(색)를 고칠 수 있다. */

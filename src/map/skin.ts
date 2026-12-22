@@ -1,8 +1,7 @@
 /** 벽, 땅, 글자의 겉면 */
 import { BackSide, CustomBlending, DoubleSide, MeshBasicMaterial, ShaderMaterial, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
 import { layerIndex } from './layers';
-import { BRIGHT, daylit, glsl, sunDirection, type Light } from './light';
-import { REACH } from './shadow';
+import { BRIGHT, daylit, glsl, REACH, sunDirection, type Light } from './light';
 import type { Textures } from './textures';
 
 /** 이미 칠한 색에 곱해서 어둡게 한다. */
