@@ -3,14 +3,14 @@
  *
  * 모두 높이가 0인 한 평면이라 깊이로는 앞뒤를 가릴 수 없다. 아래에 깔릴 것부터 차례로 담는다.
  */
-import { along, dist, slice } from './geom';
+import { along, dist, grow, slice } from './geom';
 import { SUN } from './light';
 import { paintLines, sidewalkOf, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
 import type { StreamBed } from './streams';
 import { dashes, disc, outline, runs, strip, type StripStyle } from './strips';
 import { LAYERS, type Layer } from './layers';
-import type { AreaKind, MapData, Pt, Pt3, Road } from './types';
+import type { AreaKind, BuildingKind, MapData, Pt, Pt3, Road } from './types';
 
 export const PAINT: Record<'center' | 'lane', Rgb> = { center: rgb('#f0b62c'), lane: rgb('#f2f3f1') };
 export const PAINT_WIDTH = 0.15;
@@ -21,11 +21,14 @@ const KERB = rgb('#c5c4bd');
 const SIDEWALK = rgb('#b9ae9f');
 const LAND = rgb('#a6ae86');
 const SERVICE = rgb('#8b8d8f');
+/** 집 앞의 시멘트 마당 */
+const YARD = rgb('#a5a49e');
 
 const AREAS: Record<AreaKind, { color: Rgb; layer: Layer }> = {
   apartment: { color: rgb('#a5b48b'), layer: 'grass' },
   site: { color: rgb('#c0a883'), layer: 'soil' },
   bare: { color: rgb('#b9a681'), layer: 'soil' },
+  paved: { color: YARD, layer: 'asphalt' },
   wood: { color: rgb('#7f9a66'), layer: 'grass' },
   grass: { color: rgb('#9ab775'), layer: 'grass' },
   park: { color: rgb('#90b26d'), layer: 'grass' },
@@ -33,6 +36,15 @@ const AREAS: Record<AreaKind, { color: Rgb; layer: Layer }> = {
   parking: { color: rgb('#85888c'), layer: 'asphalt' },
   pitch: { color: rgb('#86b578'), layer: 'grass' },
   water: { color: rgb('#6a9bb5'), layer: 'water' },
+};
+
+/** 건물 둘레의 포장된 터. 아파트와 학교는 단지나 학교 터를 따로 그린다. */
+const LOTS: Partial<Record<BuildingKind, { wide: number; color: Rgb; layer: Layer }>> = {
+  shop: { wide: 7, color: rgb('#b0a89b'), layer: 'paving' },
+  public: { wide: 7, color: rgb('#b0a89b'), layer: 'paving' },
+  house: { wide: 5, color: YARD, layer: 'asphalt' },
+  other: { wide: 5, color: YARD, layer: 'asphalt' },
+  factory: { wide: 8, color: rgb('#9b9b97'), layer: 'asphalt' },
 };
 
 export const isFlat = (a: Pt3, b: Pt3): boolean => Math.abs(a[2]) < 0.02 && Math.abs(b[2]) < 0.02;
@@ -57,6 +69,11 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
   area([[-FAR, -FAR], [FAR, -FAR], [FAR, FAR], [-FAR, FAR]], [], LAND, 'grass');
   for (const { kind, pts, holes } of map.areas) area(pts, holes ?? [], AREAS[kind].color, AREAS[kind].layer);
   settle(Infinity);
+  for (const { kind, pts } of map.buildings) {
+    const lot = LOTS[kind];
+    if (lot) area(grow(pts, lot.wide), [], lot.color, lot.layer);
+  }
+  settle(1100);
 
   const flat = (pts: readonly Pt[]): Pt3[] => pts.map((p) => [p[0], p[1], 0]);
   const line = (pts: Pt3[], width: number, style: StripStyle) => {

@@ -174,12 +174,13 @@ function areaKind(tags: Tags): AreaKind | null {
   if (landuse === 'cemetery' || landuse === 'grass' || leisure === 'golf_course') return 'grass';
   if (landuse === 'construction' || landuse === 'brownfield') return 'site';
   if (landuse === 'greenfield') return 'bare';
+  if (landuse === 'retail') return 'paved';
   if (landuse === 'residential' && tags.name) return 'apartment';
   if (amenity === 'parking' && !tags.building) return 'parking';
   return null;
 }
 /** 겹칠 때 아래에 그릴 것부터 */
-const AREA_ORDER: AreaKind[] = ['apartment', 'bare', 'site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
+const AREA_ORDER: AreaKind[] = ['bare', 'paved', 'apartment', 'site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
 
 /** building=yes처럼 종류가 없는 건물은 다른 표시와 땅의 쓰임새로 짐작한다. */
 function buildingKind(tags: Tags, center: Pt, shapes: Shape[]): BuildingKind {

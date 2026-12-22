@@ -447,6 +447,20 @@ const PAINTERS: Record<Layer, Painter> = {
     b.window(1, 0.95, 1.8, 1.35);
     b.window(5, 0.95, 1.8, 1.35);
   },
+  raw: (b) => {
+    // 짓는 중인 건물의 콘크리트 벽. 창을 달 자리가 뚫려 있고 안쪽에 받침대가 서 있다.
+    b.fill('#d3d0c9');
+    streaks(b, 18, 0.34);
+    for (const [x, y, w, h] of [[0.7, 0.3, 3.3, 2.25], [4.9, 0.95, 1.5, 1.45], [7.1, 0.3, 1.2, 2.1]] as const) {
+      b.raise(x, y, w, h, -0.3);
+      b.rect(x, y, w, h, '#3b3a39');
+      b.fade(x, y + h, w, y, '12,13,16', 0.8);
+      for (let k = x + 0.35; k < x + w - 0.1; k += b.range(0.5, 0.9)) b.rect(k, y, 0.05, h, b.pick(['#a7774a', '#8f9599', '#6d6a63']));
+      b.rect(x, y, w, 0.05, '#bcb8b0');
+    }
+    b.slab(0, 2.8, 9, 0.2, '#e0ded8', 0.05);
+    for (const x of [2.2, 4.5, 6.8]) b.rect(x, 0, 0.02, 2.8, 'rgba(84,80,74,0.35)');
+  },
   roof: (b) =>
     noise(b, '#f5f5f3', [
       [40, [0.6, 2], ['rgba(214,214,208,0.35)', 'rgba(255,255,255,0.35)']],

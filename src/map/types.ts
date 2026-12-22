@@ -162,8 +162,8 @@ export interface Building {
   holes?: Pt[][];
 }
 
-/** apartment는 아파트 단지, site는 공사장, bare는 아직 아무것도 짓지 않은 흙바닥 */
-export type AreaKind = 'apartment' | 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'bare' | 'parking';
+/** apartment는 아파트 단지, site는 공사장, bare는 아직 아무것도 짓지 않은 흙바닥, paved는 바닥이 포장된 동네 */
+export type AreaKind = 'apartment' | 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'bare' | 'paved' | 'parking';
 
 export interface Area {
   kind: AreaKind;

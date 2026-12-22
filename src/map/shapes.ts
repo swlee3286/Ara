@@ -13,6 +13,7 @@ import { buildStructures, type Portal } from './structures';
 import { buildTerrain, type Terrain } from './terrain';
 import type { MapData, Pt } from './types';
 import { Walls } from './walls';
+import { buildWorks } from './works';
 import { roughWidth, type Writing } from './writing';
 
 export interface Shapes {
@@ -40,7 +41,11 @@ export function buildShapes(map: MapData): Shapes {
   const beds = streamBeds(map, roads);
   const { openings, portals } = buildStructures(map, cells, walls, beds);
   const sites = sitesOf(map);
-  const writings = [...buildBuildings(sites, roads, cells, small, walls), ...buildSigns(map, sites, roads, cells, walls)];
+  const writings = [
+    ...buildBuildings(sites, roads, cells, small, walls),
+    ...buildSigns(map, sites, roads, cells, walls),
+    ...buildWorks(map, roads, cells, walls),
+  ];
   for (const { board, p, right, size, width, text } of writings) {
     if (!board) continue;
     const half = Math.min(width, roughWidth(text, size)) / 2 + size * 0.25;

@@ -10,6 +10,7 @@ export const EXTRA = 'extras.json';
 const ROADS = { 도로: 'residential', 골목: 'service', 보행자길: 'footway' };
 const BUILDINGS = { 아파트: 'apartments', 상가: 'retail', 주택: 'house', 공장: 'industrial', 학교: 'school', 관공서: 'civic', '공사 중': 'construction' };
 const LANDS: Record<string, Tags> = {
+  아파트: { landuse: 'residential' },
   공사장: { landuse: 'construction' },
   학교: { amenity: 'school' },
   공원: { leisure: 'park' },
@@ -25,6 +26,8 @@ const PLACES: Record<string, Tags> = {
   주유소: { amenity: 'fuel' },
   공공: { amenity: 'library' },
 };
+/** 땅 표시를 지울 때 쓰는 종류 */
+const NOTHING = '없음';
 export const TOWNS = ['빌라', '주택', '상가', '공장'] as const;
 
 export interface Town {
@@ -42,14 +45,14 @@ export interface Extras {
   단지: { 이름: string; 종류?: '아파트' | '공사 중'; 층: number; 지은해?: number; 모양?: Shape; 크기: number[]; 동: [string, number, number, number][] }[];
   건물: { 종류: keyof typeof BUILDINGS; 이름?: string; 층: number; 지은해?: number; 모양?: Shape; 크기: number[]; 자리: Pt; 방향: number }[];
   땅: { 종류: string; 이름?: string; 둘레: Pt[] }[];
-  /** 이 자리에 있던 공사장 표시를 지운다. 다 지어진 곳에 쓴다. */
-  '지울 땅': Pt[];
+  /** 이 자리에 있는 아파트 단지나 공사장을 다른 땅으로 바꾼다. 그새 다 지어졌거나 아직 짓고 있는 곳에 쓴다. */
+  '땅 바꾸기': { 자리: Pt; 종류: string }[];
   /** 건물 모양을 하나하나 적지 않고 길을 따라 채울 동네 */
   동네: Town[];
   가게: { 종류: string; 이름: string; 자리: Pt }[];
 }
 
-export const NO_EXTRAS: Extras = { 길: [], 단지: [], 건물: [], 땅: [], '지울 땅': [], 동네: [], 가게: [] };
+export const NO_EXTRAS: Extras = { 길: [], 단지: [], 건물: [], 땅: [], '땅 바꾸기': [], 동네: [], 가게: [] };
 
 type Check = (v: unknown) => boolean;
 const number: Check = (v) => typeof v === 'number' && Number.isFinite(v);
@@ -63,7 +66,7 @@ const year: Check = (v) => Number.isInteger(v) && (v as number) > 1900 && (v as 
 const shape = oneOf(['ㅡ', 'ㄱ']);
 
 /** 항목마다 적을 수 있는 것. 느낌표가 붙은 것은 꼭 적어야 한다. */
-const RULES: Record<Exclude<keyof Extras, '지울 땅'>, Record<string, Check>> = {
+const RULES: Record<keyof Extras, Record<string, Check>> = {
   길: { '종류!': oneOf(Object.keys(ROADS)), 이름: text, 폭: number, '점!': points(2) },
   단지: {
     '이름!': text,
@@ -76,6 +79,7 @@ const RULES: Record<Exclude<keyof Extras, '지울 땅'>, Record<string, Check>> 
   },
   건물: { '종류!': oneOf(Object.keys(BUILDINGS)), 이름: text, '층!': floors, 지은해: year, 모양: shape, '크기!': sizes, '자리!': point, '방향!': number },
   땅: { '종류!': oneOf(Object.keys(LANDS)), 이름: text, '둘레!': points(3) },
+  '땅 바꾸기': { '자리!': point, '종류!': oneOf([NOTHING, ...Object.keys(LANDS)]) },
   동네: { '종류!': oneOf(TOWNS), '층!': (v) => Array.isArray(v) && v.length === 2 && v.every(floors) && v[0] <= v[1], '둘레!': points(3) },
   가게: { '종류!': oneOf(Object.keys(PLACES)), '이름!': (v) => text(v) && v !== '', '자리!': point },
 };
@@ -89,10 +93,6 @@ export function parseExtras(json: string): Extras {
   for (const [section, entries] of Object.entries(raw)) {
     if (section === '설명') continue;
     if (!(section in NO_EXTRAS)) fail(`"${section}"은(는) 모르는 항목입니다.`);
-    if (section === '지울 땅') {
-      if (!points(0)(entries)) fail('"지울 땅"에는 [동, 북] 자리만 적습니다.');
-      continue;
-    }
     const rules = RULES[section as keyof typeof RULES];
     if (!Array.isArray(entries)) fail(`"${section}"은(는) 목록이어야 합니다.`);
     (entries as Record<string, unknown>[]).forEach((entry, i) => {
@@ -212,11 +212,15 @@ const plain = (name = ''): string => name.replace(/\s+/g, '');
 /** 적어 둔 것을 지도 자료에 더한다. 동네는 도로 모양이 정해진 뒤에 채운다(infill.ts). */
 export function addExtras(osm: OsmData, extras: Extras, position: (ref: string) => Pt, locate: Locate): void {
   const draw = new Drawer(osm, locate);
-  if (extras['지울 땅'].length) {
-    for (const [id, { refs, tags }] of osm.ways) {
-      if (tags.landuse !== 'construction') continue;
-      const ring = refs.map(position);
-      if (extras['지울 땅'].some((p) => insidePolygon(p, ring))) osm.ways.delete(id);
+  for (const { 자리, 종류 } of extras['땅 바꾸기']) {
+    const old = [...osm.ways.values()].filter(({ refs, tags }) => /^(construction|residential)$/.test(tags.landuse ?? '') && insidePolygon(자리, refs.map(position)));
+    if (!old.length) throw new Error(`extras.json: "땅 바꾸기"의 ${JSON.stringify(자리)}에 아파트 단지나 공사장이 없습니다.`);
+    for (const { id, tags } of old) {
+      if (종류 === NOTHING) osm.ways.delete(id);
+      else {
+        delete tags.landuse;
+        Object.assign(tags, LANDS[종류]);
+      }
     }
   }
   for (const { 종류, 이름, 폭, 점 } of extras.길) {
@@ -236,6 +240,7 @@ export function addExtras(osm: OsmData, extras: Extras, position: (ref: string) 
     동.forEach(([name, x, y, heading], i) => build(종류, name, 종류 === '공사 중' ? Math.max(2, 층 - ((i * 5) % 9)) : 층, 지은해, footprint(모양, 크기, [x, y], heading)));
   }
   for (const { 종류, 이름 = '', 층, 지은해, 모양 = 'ㅡ', 크기, 자리, 방향 } of extras.건물) build(종류, 이름, 층, 지은해, footprint(모양, 크기, 자리, 방향));
+  for (const { 둘레 } of extras.동네) draw.ring(둘레, { landuse: 'retail' });
   for (const { 종류, 이름, 둘레 } of extras.땅) draw.ring(둘레, { ...LANDS[종류], ...(이름 ? { name: 이름 } : {}) });
   const known = [...osm.nodes.values()].filter((n) => n.tags.name && !n.tags.highway).map((n) => ({ name: plain(n.tags.name), p: position(n.id) }));
   for (const { 종류, 이름, 자리 } of extras.가게) {

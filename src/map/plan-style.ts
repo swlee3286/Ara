@@ -21,6 +21,7 @@ export const AREA_COLORS: Record<AreaKind, string> = {
   apartment: '#eff0e8',
   site: '#e9e3d6',
   bare: '#efe9da',
+  paved: '#eae9e4',
   wood: '#c3dcb8',
   grass: '#dbe7c9',
   park: '#cfe5bd',

@@ -133,7 +133,7 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
 
   for (const site of sites) {
     const { name, kind } = site.building;
-    if (!name || kind === 'apartment' || /^\d+동?$/.test(name)) continue;
+    if (!name || kind === 'apartment' || kind === 'frame' || /^\d+동?$/.test(name)) continue;
     const c = centroid(site.ring);
     const short = name.replace(/\s*\(.*\)\s*$/, '');
     if (kind === 'school' || kind === 'public') facades.hang(site, c, short, 1.15, kind === 'public' ? WHITE : undefined, rgb('#1d3d66'), Math.max(4.1, site.building.height - 1.2));

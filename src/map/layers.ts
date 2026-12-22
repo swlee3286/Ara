@@ -32,6 +32,7 @@ export const LAYERS = {
   school: [9, 3],
   public: [9, 6],
   other: [8, 3],
+  raw: [9, 3],
   roof: [9, 9],
   sheet: [4, 4],
 } as const satisfies Record<string, readonly [number, number]>;

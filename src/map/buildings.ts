@@ -124,6 +124,8 @@ function lookOf({ building, ring, complex }: Site, r: () => number): Look {
       return { ...flat, base: 'school', front: 'school', back: 'school', wall: rgb('#ffffff'), accent: rgb('#c98f5a'), roof: ROOF_GREEN };
     case 'public':
       return { ...flat, base: 'public', front: 'public', back: 'public', wall: rgb('#fbfaf6'), accent: rgb('#7d8790'), roof: ROOF_GRAY, hut: 0.7 };
+    case 'frame':
+      return { ...flat, base: 'raw', front: 'raw', back: 'raw', wall: rgb('#f1efe9'), roof: rgb('#a9a69e') };
     default:
       return { ...flat, base: 'other', front: 'other', back: 'other', wall: pick(PLAIN_WALLS, r()), roof: pass };
   }
@@ -172,7 +174,7 @@ export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<Mes
     const longest = Math.max(...ring.map((a, k) => dist(a, ring[(k + 1) % ring.length])));
     const base = Math.min(look.baseHeight, height);
     const soft = shade(look.wall, 0.74);
-    const parapet = look.gable ? 0 : building.kind === 'house' || building.kind === 'other' ? 0.5 : 1;
+    const parapet = look.gable || building.kind === 'frame' ? 0 : building.kind === 'house' || building.kind === 'other' ? 0.5 : 1;
 
     for (const [part, loop] of [ring, ...holes].entries()) {
       loop.forEach((a, k) => {

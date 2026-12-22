@@ -190,6 +190,22 @@ export function signedArea(poly: readonly Vec[]): number {
   return sum / 2;
 }
 
+/** 다각형을 바깥으로 d만큼 넓힌다. 뾰족한 모서리가 너무 길게 나가지 않게 한다. */
+export function grow(poly: readonly Pt[], d: number): Pt[] {
+  const way = signedArea(poly) > 0 ? 1 : -1;
+  const ring = poly.filter((p, i) => dist(p, poly[(i + 1) % poly.length]) > 0.01);
+  const normals = ring.map((a, i): Pt => {
+    const b = ring[(i + 1) % ring.length];
+    const len = dist(a, b);
+    return [((b[1] - a[1]) / len) * way, (-(b[0] - a[0]) / len) * way];
+  });
+  return ring.map((p, i) => {
+    const [a, b] = [normals[(i + ring.length - 1) % ring.length], normals[i]];
+    const k = d / Math.max(0.4, 1 + a[0] * b[0] + a[1] * b[1]);
+    return [p[0] + (a[0] + b[0]) * k, p[1] + (a[1] + b[1]) * k];
+  });
+}
+
 export function centroid(poly: readonly Vec[]): Pt {
   const area = signedArea(poly);
   if (Math.abs(area) < 1e-6) {
