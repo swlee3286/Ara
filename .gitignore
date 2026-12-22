@@ -1,0 +1,5 @@
+node_modules/
+dist/
+
+# 집 근처 거리 사진은 저장소에 올리지 않는다
+reference/
