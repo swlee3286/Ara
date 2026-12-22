@@ -23,6 +23,18 @@ export function crossingEnds({ roads, laneWidth }: Pick<MapData, 'roads' | 'lane
   return [[p[0] - x, p[1] - y, p[2]], [p[0] + x, p[1] + y, p[2]]];
 }
 
+/** 제한속도가 같은 토막. 어린이보호구역 안은 30으로 친다. */
+export function speedParts({ spans, zones }: Road): { from: number; to: number; speed: number; guess: boolean }[] {
+  return spans.flatMap(({ from, to, speed, speedSrc }) => {
+    const cuts = [from, ...zones.flat().filter((s) => s > from && s < to), to].sort((a, b) => a - b);
+    return cuts.slice(1).map((end, i) => {
+      const middle = (cuts[i] + end) / 2;
+      const zone = zones.some(([a, b]) => middle > a && middle < b);
+      return { from: cuts[i], to: end, speed: zone ? Math.min(30, speed) : speed, guess: speedSrc === 'rule' };
+    });
+  });
+}
+
 export interface PaintLine {
   road: number;
   /** center: 노란 중앙선, lane: 흰 점선, solid: 차로를 바꾸면 안 되는 곳의 흰 실선, edge: 길가의 노란 선, uturn: 유턴할 수 있는 곳의 흰 점선 */

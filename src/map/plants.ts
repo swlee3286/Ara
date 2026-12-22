@@ -1,12 +1,12 @@
 /** 가로수, 숲과 단지 안의 나무, 가로등을 놓을 자리 */
 import type { Cells } from './cells';
-import { along, dist, distToPolygon, distToSegment, insidePolygon, signedArea } from './geom';
-import { Grid } from './grid';
+import { along, distToSegment, insidePolygon, signedArea } from './geom';
 import { OUTSIDE } from './ground';
 import { widthOf } from './marks';
 import { random } from './random';
 import { medianGaps } from './roadmarks';
 import type { RoadIndex } from './roads';
+import type { FreeSpots } from './spots';
 import type { Terrain } from './terrain';
 import type { Crosswalk, MapData, Pt } from './types';
 import type { Walls } from './walls';
@@ -28,39 +28,10 @@ export interface Plant {
 export type Plants = Record<PlantKind, Plant[]>;
 export const noPlants = (): Plants => ({ street: [], broad: [], pine: [], bush: [], lamp: [] });
 
-/** signs는 나무가 가리면 안 되는 낮은 간판의 자리 */
-export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, cells: Cells<Plants>, walls: Walls, signs: readonly Pt[]): void {
+export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, cells: Cells<Plants>, walls: Walls, spots: FreeSpots): void {
   const r = random(20260224);
-  const buildings = new Grid<Pt[]>(32);
-  for (const { pts } of map.buildings) {
-    const xs = pts.map((p) => p[0]);
-    const ys = pts.map((p) => p[1]);
-    buildings.add(pts, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
-  }
-  const service = new Grid<[Pt, Pt]>(32);
-  for (const { kind, pts } of map.lines) {
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]];
-      if (kind !== 'construction') service.add([a, b], Math.min(a[0], b[0]), Math.min(a[1], b[1]), Math.max(a[0], b[0]), Math.max(a[1], b[1]));
-    }
-  }
-  const stops = new Grid<Pt>(32);
-  for (const p of [...map.busStops.map((b) => b.p), ...signs]) stops.add(p, p[0], p[1], p[0], p[1]);
-
-  /** 건물, 단지 안 길, 정류장이나 간판과 떨어진 자리인지 */
-  const free = (x: number, y: number, wall: number, lane: number, stop: number): boolean => {
-    let ok = true;
-    buildings.each(x - wall, y - wall, x + wall, y + wall, (pts) => {
-      if (ok && distToPolygon([x, y], pts) < wall) ok = false;
-    });
-    if (ok) service.each(x - lane, y - lane, x + lane, y + lane, ([a, b]) => {
-      if (distToSegment([x, y], a, b) < lane) ok = false;
-    });
-    if (ok && stop) stops.each(x - stop, y - stop, x + stop, y + stop, (p) => {
-      if (dist(p, [x, y]) < stop) ok = false;
-    });
-    return ok;
-  };
+  /** 건물, 단지 안 길, 정류장이나 표지판과 떨어진 자리인지 */
+  const free = (x: number, y: number, wall: number, lane: number, thing: number, sight = 0): boolean => spots.free(x, y, { wall, lane, stop: thing, thing, sight });
   const put = (kind: PlantKind, x: number, y: number, z: number, size: number, turn = r() * Math.PI * 2) =>
     cells.at(x, y)[kind].push({ x, y, z, size, turn, tone: r() });
 
@@ -82,7 +53,7 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
     };
     for (const k of road.dual ? [1] : [-1, 1]) {
       row(k * (half + 1.35), 9, 6, (x, y) => {
-        if (roads.clearance(x, y, 1.2) < 1.2 || !free(x, y, 2.4, 3.6, 7) || terrain.at(x, y) > 0.2) return;
+        if (roads.clearance(x, y, 1.2) < 1.2 || !free(x, y, 2.4, 3.6, 7, 2.8) || terrain.at(x, y) > 0.2) return;
         put('street', x, y, 0, 0.85 + r() * 0.35);
         walls.pole([x, y], 0.16);
       });
@@ -153,7 +124,7 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
     for (let n = 0; n < count; n++) {
       const p: Pt = [x1 + r() * (x2 - x1), y1 + r() * (y2 - y1)];
       if (!insidePolygon(p, area.pts) || (area.holes ?? []).some((h) => insidePolygon(p, h))) continue;
-      if (terrain.at(p[0], p[1]) > 0.1 || roads.clearance(p[0], p[1], 4.5) < 4.5 || !free(p[0], p[1], 3.6, 4, 8)) continue;
+      if (terrain.at(p[0], p[1]) > 0.1 || roads.clearance(p[0], p[1], 4.5) < 4.5 || !free(p[0], p[1], 3.6, 4, 8, 3.2)) continue;
       if (blocked.some((b) => insidePolygon(p, b.pts))) continue;
       const kind = r();
       put(kind < 0.55 ? 'broad' : kind < 0.75 ? 'pine' : 'bush', p[0], p[1], 0, 0.6 + r() * 0.45);

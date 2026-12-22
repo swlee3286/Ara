@@ -61,6 +61,8 @@ export class Drive {
   private stuck = 0;
   private road = '';
   private roadAge = 1;
+  /** 신호가 돈 시간(초). 할 때마다 다른 때에서 시작하고, 멈춰 있는 동안에는 신호도 멈춘다. */
+  private time = Math.random() * 600;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -215,6 +217,7 @@ export class Drive {
     this.dive += (car.accel * 0.0032 - this.dive) * ease(7);
     this.roll += (((car.speed ** 2 * Math.tan(car.steer)) / WHEELBASE) * 0.0055 - this.roll) * ease(6);
     this.blink += dt;
+    this.time += dt;
 
     this.roadAge += dt;
     if (this.roadAge > 0.2) {
@@ -248,6 +251,7 @@ export class Drive {
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
+    this.world.signal(this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     renderer.clear();
     inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);

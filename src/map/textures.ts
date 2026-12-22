@@ -4,6 +4,7 @@ import { Brush, cloudy, DEEP } from './brush';
 import { GROUND_LAYERS, LAYERS, LAYER_NAMES, ROOMS, type Layer } from './layers';
 import { random, seedOf } from './random';
 import { storefront, streaks, UPSTAIRS } from './shop-paint';
+import { paintSigns } from './sign-paint';
 
 /** 무늬 한 장의 점 수: 땅, 벽, 벽의 튀어나온 정도 */
 const GROUND = 1024;
@@ -383,10 +384,11 @@ const PAINTERS: Record<Layer, Painter> = {
       b.rect(x + 0.06, 0, 0.05, 4, '#f0f2f3');
     }
   },
+  signs: paintSigns,
 };
 
 /** 색이 고르기만 해야 하는 무늬 */
-const CLEAN: ReadonlySet<Layer> = new Set(['plain', 'asphalt', 'grass', 'soil']);
+const CLEAN: ReadonlySet<Layer> = new Set(['plain', 'asphalt', 'grass', 'soil', 'signs']);
 
 function sheet(size: number): CanvasRenderingContext2D {
   const canvas = document.createElement('canvas');

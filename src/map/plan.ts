@@ -1,6 +1,6 @@
 /** 위에서 본 지도 그리기 */
 import { along, bezier, centroid, dist, offset, slice } from './geom';
-import { centerOf, laneArrows, paintLines, widthOf } from './marks';
+import { centerOf, laneArrows, paintLines, speedParts, widthOf } from './marks';
 import type { AreaKind, BuildingKind, MapData, Pt, Road, TurnKind } from './types';
 import {
   AREA_COLORS,
@@ -25,18 +25,6 @@ export interface Selection {
 /** 왕복 차로 수. 방향별로 나뉜 도로는 반대쪽 차도까지 합친다. */
 export const totalLanes = ({ shared, dual, lanes }: Road): number =>
   shared ? 1 : dual ? lanes[0] * 2 : lanes[0] + lanes[1];
-
-/** 제한속도가 같은 토막. 어린이보호구역 안은 30으로 친다. */
-function speedParts({ spans, zones }: Road): { from: number; to: number; speed: number; guess: boolean }[] {
-  return spans.flatMap(({ from, to, speed, speedSrc }) => {
-    const cuts = [from, ...zones.flat().filter((s) => s > from && s < to), to].sort((a, b) => a - b);
-    return cuts.slice(1).map((end, i) => {
-      const middle = (cuts[i] + end) / 2;
-      const zone = zones.some(([a, b]) => middle > a && middle < b);
-      return { from: cuts[i], to: end, speed: zone ? Math.min(30, speed) : speed, guess: speedSrc === 'rule' };
-    });
-  });
-}
 
 interface Stroke {
   path: Path2D;

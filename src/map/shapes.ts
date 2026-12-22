@@ -1,4 +1,5 @@
 /** 지도에서 화면에 그릴 모양을 만든다. 그림판이 없는 곳(자동 시험)에서도 돌아간다. */
+import { planSignals, type Signal } from '../traffic/signals';
 import { buildBuildings, sitesOf } from './buildings';
 import { Cells, meshCells } from './cells';
 import { buildKerbs, buildStains } from './details';
@@ -6,13 +7,17 @@ import { buildGround, buildShadows, type Ground } from './ground';
 import { LAYERS, layerIndex } from './layers';
 import { blend, rgb, type MeshBuilder } from './mesh';
 import { noPlants, placePlants, type Plants } from './plants';
+import { buildPosts } from './poles';
+import { placeSignals, type Head, type WalkHead } from './posts';
 import { RoadIndex } from './roads';
+import { placeRoadSigns } from './roadsigns';
 import { Arcade } from './shops';
 import { buildSigns } from './signs';
+import { FreeSpots } from './spots';
 import { streamBeds } from './streams';
 import { buildStructures, type Portal } from './structures';
 import { buildTerrain, type Terrain } from './terrain';
-import type { MapData, Pt } from './types';
+import type { MapData } from './types';
 import { Walls } from './walls';
 import { buildWorks } from './works';
 import { roughWidth, type Writing } from './writing';
@@ -34,6 +39,10 @@ export interface Shapes {
   stains: Cells<MeshBuilder>;
   plants: Cells<Plants>;
   writings: Writing[];
+  signals: Signal[];
+  /** 불을 켤 신호등의 자리 */
+  heads: Head[];
+  walkHeads: WalkHead[];
 }
 
 export function buildShapes(map: MapData): Shapes {
@@ -60,9 +69,13 @@ export function buildShapes(map: MapData): Shapes {
       .at(p[0], p[1])
       .box([p[0] - nx * 0.09, p[1] - ny * 0.09, p[2] - size * 0.68], right, half, 0.06, size * 1.36, { color: board, bottom: true });
   }
+  const spots = new FreeSpots(map, roads);
+  for (const { p } of writings) if (p[2] < 4) spots.take([p[0], p[1]]);
+  const signals = planSignals(map);
+  const lights = placeSignals(map, signals, spots);
+  writings.push(...buildPosts(lights, placeRoadSigns(map, lights.masts, spots), boards, walls));
   const plants = new Cells<Plants>(noPlants);
-  const low = writings.filter((w) => w.p[2] < 4).map((w): Pt => [w.p[0], w.p[1]]);
-  placePlants(map, roads, terrain, plants, walls, low);
+  placePlants(map, roads, terrain, plants, walls, spots);
   buildKerbs(map, roads, small);
   const ground = buildGround(map, beds);
   writings.push(...ground.writings);
@@ -80,6 +93,9 @@ export function buildShapes(map: MapData): Shapes {
     stains: buildStains(map, roads, plants),
     plants,
     writings,
+    signals,
+    heads: lights.masts.flatMap((m) => m.heads),
+    walkHeads: lights.walkHeads,
   };
 }
 

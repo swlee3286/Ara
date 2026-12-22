@@ -19,6 +19,7 @@ import {
 } from 'three';
 import { CELL, Cells } from './cells';
 import { Forest } from './forest';
+import { SignalLamps } from './lamps';
 import type { Letters } from './letters';
 import { noiseTexture, REACH, SHADED, sunDirection, type Light } from './light';
 import { MeshBuilder, WHITE } from './mesh';
@@ -44,7 +45,7 @@ const STRIDE = 12;
  * 그리는 순서. 앞을 가리는 것부터 그리면 그 뒤에 숨은 것은 칠하지 않고 건너뛸 수 있다.
  * 그래서 건물, 나무, 땅, 산, 하늘 순서로 그리고 하늘은 끝까지 빈 자리에만 그린다.
  */
-const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, words: 6, stains: 7, shade: 8, hills: 9, sky: 10, text: 11 };
+const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, words: 6, stains: 7, shade: 8, hills: 9, sky: 10, text: 11, lamps: 12 };
 
 /** 화면의 점마다 남기는 표시(스텐실): 그늘을 칠한 땅, 파인 곳, 땅이 보이는 곳, 아직 안 칠한 땅 */
 const MARK = { shaded: 1, hole: 2, land: 4, bare: 8 };
@@ -100,6 +101,7 @@ export interface Detail {
 export class World {
   readonly scene = new Scene();
   readonly light: Light;
+  private readonly lamps: SignalLamps;
   private readonly sheet: Sheet;
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
@@ -174,6 +176,9 @@ export class World {
       }),
       ORDER.floor,
     );
+    this.lamps = new SignalLamps(shapes.signals, shapes.heads, shapes.walkHeads, light);
+    this.lamps.mesh.renderOrder = ORDER.lamps;
+    scene.add(this.lamps.mesh);
     const hills = makeFarHills(light);
     hills.renderOrder = ORDER.hills;
     this.sky = makeSky(light, bakeSky(renderer));
@@ -246,6 +251,11 @@ export class World {
     target.dispose();
     for (const { object } of this.parts) Object.assign(object, { visible: false, frustumCulled: true });
     this.spot.x = Infinity;
+  }
+
+  /** 신호등을 그때의 불빛으로 바꾼다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */
+  signal(time: number): void {
+    this.lamps.update(time);
   }
 
   /** 차가 움직이면 하늘과 땅을 따라 옮기고, 가까운 구역만 켠다. heading은 차가 바라보는 방향 */

@@ -37,6 +37,7 @@ export const LAYERS = {
   raw: [9, 3],
   roof: [9, 9],
   sheet: [4, 4],
+  signs: [4, 4],
 } as const satisfies Record<string, readonly [number, number]>;
 
 export type Layer = keyof typeof LAYERS;
