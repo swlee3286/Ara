@@ -1,8 +1,9 @@
 /** 벽, 땅, 지붕 무늬를 그림판(canvas)에 그려 층층이 묶는다. 사진이나 실제 상표는 쓰지 않는다. */
 import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
 import { Brush, cloudy, DEEP } from './brush';
-import { GROUND_LAYERS, LAYERS, LAYER_NAMES, type Layer } from './layers';
+import { GROUND_LAYERS, LAYERS, LAYER_NAMES, ROOMS, type Layer } from './layers';
 import { random, seedOf } from './random';
+import { storefront, streaks, UPSTAIRS } from './shop-paint';
 
 /** 무늬 한 장의 점 수: 땅, 벽, 벽의 튀어나온 정도 */
 const GROUND = 1024;
@@ -10,20 +11,6 @@ const WALL = 768;
 const RELIEF = 512;
 
 type Painter = (b: Brush) => void;
-
-/** 업종 이름만 쓴다. 실제 가게 이름은 지도에 있는 것만 따로 간판으로 단다. */
-const TRADES = [
-  '약국', '편의점', '카페', '부동산', '치킨', '분식', '세탁소', '헤어샵', '안경', '정육점', '떡집', '김밥',
-  '과일', '꽃집', '문구', '호프', '횟집', '반찬', '국밥', '칼국수', '철물', '슈퍼', '마트', '네일',
-];
-const UPPER = [
-  '영어학원', '수학학원', '태권도', '피아노', '치과', '한의원', '내과', '스터디카페', '필라테스', '미술학원',
-  'PC방', '당구장', '노래연습장', '헬스', '스크린골프', '공인중개사', '법무사', '세무회계', '독서실', '발레',
-];
-const BOARD = [
-  ['#1f5fae', '#ffffff'], ['#c8322b', '#ffffff'], ['#f2c230', '#2a2a2a'], ['#ffffff', '#1c4f9c'], ['#2c8a4b', '#ffffff'],
-  ['#ffffff', '#c02a2a'], ['#3b3b3f', '#ffffff'], ['#f08a24', '#ffffff'], ['#ffffff', '#1f6b3a'], ['#6a3f8f', '#ffffff'],
-] as const;
 
 function apartment(b: Brush, wall: string, frame: string, back: boolean): void {
   b.fill(wall);
@@ -56,139 +43,6 @@ function apartment(b: Brush, wall: string, frame: string, back: boolean): void {
   for (const x of back ? [4.6] : [0, 8.72]) {
     b.rect(x, 0, 0.28, 6, back ? '#cfcac0' : '#bdb8ae');
     b.raise(x, 0, 0.28, 6, 0.05);
-  }
-}
-
-const SMALL: Partial<Record<string, string>> = {
-  약국: '처방 조제', 편의점: '24시간', 카페: 'COFFEE', 부동산: '매매 전세 월세', 치킨: '포장 배달', 분식: '떡볶이 순대',
-  세탁소: '운동화 이불', 헤어샵: 'HAIR', 안경: '콘택트렌즈', 정육점: '한우 한돈', 떡집: '당일 제조', 김밥: '포장 환영',
-  과일: '당일 입고', 꽃집: 'FLOWER', 문구: '복사 팩스', 호프: '생맥주', 횟집: '자연산', 반찬: '매일 새로', 국밥: '24시 영업',
-  칼국수: '손칼국수', 철물: '공구 전기', 슈퍼: '생필품', 마트: '할인', 네일: 'NAIL',
-};
-const GOODS = ['#c8443a', '#d8a12c', '#4f8a4a', '#3b6ea8', '#e3ddd0', '#b9632f', '#7d4f86', '#efe7d2', '#8fb0b8', '#d77f8c'];
-
-/** 가게 하나. 유리문 안쪽으로 진열대와 불빛이 보인다. */
-function shop(b: Brush, x: number, w: number): void {
-  const trade = b.pick(TRADES);
-  const [back, ink] = b.pick(BOARD);
-  const frame = b.pick(['#3a3f45', '#5b5148', '#c9cccd', '#4a4f55']);
-  const [left, wide] = [x + 0.2, w - 0.4];
-  const hue = b.range(24, 48);
-  b.raise(left, 0.1, wide, 1.92, -0.12);
-  const room = b.ctx.createLinearGradient(0, 2, 0, 0.1);
-  room.addColorStop(0, `hsl(${hue} 26% 46%)`);
-  room.addColorStop(0.55, `hsl(${hue} 22% 30%)`);
-  room.addColorStop(1, `hsl(${hue} 14% 17%)`);
-  b.rect(left, 0.1, wide, 1.92, room);
-  // 진열대
-  for (const y of [0.42, 0.78, 1.14]) {
-    b.rect(left + 0.1, y, wide - 0.2, 0.035, 'rgba(30,26,22,0.75)');
-    for (let k = left + 0.12; k < left + wide - 0.25; ) {
-      const size = b.range(0.07, 0.17);
-      if (b.next() < 0.8) {
-        b.ctx.globalAlpha = 0.72;
-        b.rect(k, y + 0.035, size, b.range(0.13, 0.28), b.pick(GOODS));
-        b.ctx.globalAlpha = 1;
-      }
-      k += size + 0.02;
-    }
-  }
-  // 천장 불빛
-  for (let k = left + 0.35; k < left + wide - 0.1; k += 0.62) {
-    const glow = b.ctx.createRadialGradient(k, 1.86, 0.01, k, 1.86, 0.3);
-    glow.addColorStop(0, 'rgba(255,244,214,1)');
-    glow.addColorStop(0.18, 'rgba(255,236,190,0.75)');
-    glow.addColorStop(1, 'rgba(255,226,170,0)');
-    b.rect(k - 0.3, 1.56, 0.6, 0.46, glow);
-  }
-  b.fade(left, 2.02, wide, 1.72, '10,12,16', 0.42);
-  // 유리에 붙인 띠와 포스터
-  if (b.next() < 0.6) b.rect(left, 0.86, wide, 0.13, b.next() < 0.5 ? 'rgba(236,240,242,0.55)' : back);
-  for (let n = Math.floor(b.next() * 4); n > 0; n--) {
-    const at = left + b.range(0.05, Math.max(0.1, wide - 0.5));
-    b.rect(at, 1.04, 0.34, 0.48, b.pick(['#f6f3ea', '#f3d24a', '#d9483c', '#e9eef2']));
-    for (let k = 0; k < 4; k++) b.rect(at + 0.05, 1.12 + k * 0.09, b.range(0.12, 0.24), 0.035, 'rgba(40,40,44,0.6)');
-  }
-  // 창살과 문
-  const parts = Math.max(2, Math.round(wide / 1.05));
-  const door = Math.floor(b.next() * parts);
-  for (let i = 0; i < parts; i++) {
-    const at = left + (wide * i) / parts;
-    b.glass(at + 0.03, 0.12, wide / parts - 0.06, 1.86, 0.78);
-    if (i !== door) continue;
-    b.rect(at + 0.06, 0.1, wide / parts - 0.12, 0.17, frame);
-    b.rect(at + 0.16, 0.78, 0.035, 0.55, '#dfe2e4');
-    b.raise(at + 0.16, 0.78, 0.035, 0.55, 0);
-  }
-  for (let i = 0; i <= parts; i++) {
-    b.rect(left + (wide * i) / parts - 0.03, 0.1, 0.06, 1.92, frame);
-    b.raise(left + (wide * i) / parts - 0.03, 0.1, 0.06, 1.92, -0.05);
-  }
-  b.rect(left, 0.06, wide, 0.07, frame);
-  b.rect(left, 1.97, wide, 0.06, frame);
-  // 간판: 판, 테두리, 글자와 글자 그림자
-  const board = b.ctx.createLinearGradient(0, 2.94, 0, 2.06);
-  board.addColorStop(0, back);
-  board.addColorStop(1, back);
-  b.slab(x + 0.05, 2.06, w - 0.1, 0.88, board, 0.12);
-  b.fade(x + 0.05, 2.94, w - 0.1, 2.5, '255,255,255', 0.16);
-  const small = SMALL[trade];
-  const middle = x + w / 2;
-  const tall = small ? 0.52 : 0.6;
-  const y = small ? 2.58 : 2.49;
-  b.text(trade, middle + 0.018, y - 0.02, tall, 'rgba(0,0,0,0.28)', w - 0.6);
-  b.text(trade, middle, y, tall, ink, w - 0.6);
-  if (small) b.text(small, middle, 2.2, 0.17, ink, w - 0.6);
-}
-
-function storefront(b: Brush): void {
-  b.fill('#bdb8ae');
-  for (let y = 0; y < 3; y += 0.5) b.rect(0, y, 12, 0.012, 'rgba(70,66,60,0.4)');
-  b.rect(0, 0, 12, 0.1, '#6b6863');
-  let x = 0;
-  while (x < 11.9) {
-    const width = Math.min(12 - x, b.pick([3, 4, 4, 5]));
-    const w = 12 - x - width < 2 ? 12 - x : width;
-    shop(b, x, w);
-    x += w;
-  }
-}
-
-/** 창문에 붙인 큰 글자. 학원과 병원 건물에 흔하다. */
-function film(b: Brush, text: string, x: number, y: number, w: number): void {
-  const letters = [...text].slice(0, 4);
-  const color = b.pick(['rgba(255,255,255,0.92)', 'rgba(248,214,72,0.92)', 'rgba(240,96,72,0.9)', 'rgba(150,214,255,0.92)']);
-  letters.forEach((c, i) => b.text(c, x + (w * (i + 0.5)) / letters.length, y, 0.62, color, 0.7));
-}
-
-function shopFront(b: Brush, wall: string, pier: string): void {
-  b.fill(wall);
-  for (const y of [0, 3]) {
-    for (let k = 0; k < 6; k += 0.6) b.rect(0, k, 12, 0.012, 'rgba(80,74,66,0.22)');
-    for (const x of [0.4, 4.4, 8.4]) {
-      b.window(x, y + 1.15, 3.2, 1.55, { panes: 4, frame: '#6d747a' });
-      if (b.next() < 0.4) film(b, b.pick(UPPER), x, y + 1.9, 3.2);
-      if (b.next() < 0.68) {
-        const [back, ink] = b.pick(BOARD);
-        b.slab(x - 0.05, y + 0.24, 3.3, 0.76, back, 0.12);
-        const word = b.pick(UPPER);
-        b.text(word, x + 1.615, y + 0.605, 0.5, 'rgba(0,0,0,0.25)', 2.9);
-        b.text(word, x + 1.6, y + 0.62, 0.5, ink, 2.9);
-      }
-    }
-  }
-  for (const x of [0, 4, 8]) {
-    b.rect(x, 0, 0.32, 6, pier);
-    b.rect(x + 0.32, 0, 0.05, 6, 'rgba(20,22,26,0.2)');
-    b.raise(x, 0, 0.32, 6, 0.12);
-  }
-}
-
-/** 물 얼룩이 흘러내린 벽 */
-function streaks(b: Brush, count: number, strength: number): void {
-  for (let i = 0; i < count; i++) {
-    const [x, top, long] = [b.range(0, b.w), b.range(b.h * 0.3, b.h), b.range(0.6, 2.4)];
-    b.fade(x, top, b.range(0.03, 0.22), top - long, '84,78,68', strength * b.next());
   }
 }
 
@@ -350,12 +204,21 @@ const PAINTERS: Record<Layer, Painter> = {
     b.rect(4.1, 0, 1.4, 2.3, '#6d7176');
     b.rect(4.2, 0, 1.2, 2.15, '#93a5b0');
   },
-  shopBase1: storefront,
-  shopBase2: storefront,
-  shopBase3: storefront,
-  shopFront1: (b) => shopFront(b, '#ece8df', '#cfc8bb'),
-  shopFront2: (b) => shopFront(b, '#dfe2e4', '#b9bfc4'),
-  shopFront3: (b) => shopFront(b, '#d9cebf', '#b8a996'),
+  shopBase1: (b) => storefront(b, ROOMS.slice(0, 3)),
+  shopBase2: (b) => storefront(b, ROOMS.slice(3, 6)),
+  shopBase3: (b) => storefront(b, ROOMS.slice(6, 9)),
+  shopFront1: UPSTAIRS.panel,
+  shopFront2: UPSTAIRS.ribbon,
+  shopFront3: UPSTAIRS.tile,
+  board: (b) => {
+    // 간판 판: 가장자리 테두리와 옅은 윤기
+    b.fill('#f4f4f2');
+    b.fade(0, 1, 1, 0.5, '255,255,255', 1);
+    b.fade(0, 0, 1, 0.3, '60,62,66', 0.16);
+    b.rect(0, 0, 1, 0.045, '#8d8d8a');
+    b.rect(0, 0.955, 1, 0.045, '#ffffff');
+    for (const x of [0, 0.991]) b.rect(x, 0, 0.009, 1, '#a3a3a0');
+  },
   shopBack: (b) => {
     b.fill('#ece8e1');
     streaks(b, 22, 0.24);
@@ -386,17 +249,45 @@ const PAINTERS: Record<Layer, Painter> = {
     }
   },
   brick: (b) => {
-    b.fill('#b9b0a6');
-    b.raise(0, 0, 6, 3, -0.015);
+    // 붉은 벽돌집. 창틀은 희고 1층부터 방범창이 있다.
+    b.fill('#8f8378');
+    b.raise(0, 0, 7, 3, -0.015);
     for (let j = 0; j < 40; j++) {
-      for (let i = -1; i < 25; i++) {
-        const tone = b.range(0.74, 1);
-        b.rect(i * 0.25 + (j % 2) * 0.125 + 0.006, j * 0.075 + 0.006, 0.238, 0.063, `rgb(${Math.round(tone * 250)},${Math.round(tone * 242)},${Math.round(tone * 234)})`);
-        b.raise(i * 0.25 + (j % 2) * 0.125 + 0.006, j * 0.075 + 0.006, 0.238, 0.063, 0);
+      for (let i = -1; i < 28; i++) {
+        const [tone, warm] = [b.range(0.78, 1.08), b.range(-8, 10)];
+        const [x, y] = [i * 0.25 + (j % 2) * 0.125 + 0.006, j * 0.075 + 0.006];
+        b.rect(x, y, 0.238, 0.063, `rgb(${Math.round(tone * 168 + warm)},${Math.round(tone * 94)},${Math.round(tone * 70)})`);
+        b.raise(x, y, 0.238, 0.063, 0);
       }
     }
-    b.window(1, 1, 1.5, 1.25);
-    b.window(4, 1, 1.1, 1.25);
+    b.rect(0, 0, 7, 0.16, '#cfc6b8');
+    b.window(0.8, 0.95, 2.2, 1.4, { panes: 2, frame: '#f1f1ee' });
+    b.window(4.4, 1.1, 1.4, 1.2, { frame: '#f1f1ee' });
+    for (const [x, w] of [[0.8, 2.2], [4.4, 1.4]]) {
+      b.rect(x - 0.08, 0.86, w + 0.16, 0.09, '#d9d2c6');
+      for (let k = x; k <= x + w + 0.01; k += 0.2) b.rect(k, 0.95, 0.02, 0.55, 'rgba(232,234,234,0.85)');
+      b.rect(x, 1.48, w, 0.025, '#e4e6e6');
+    }
+    streaks(b, 10, 0.3);
+  },
+  granite: (b) => {
+    // 돌판을 붙이고 검은 창틀을 단 새 빌라
+    b.fill('#a49c90');
+    for (let j = 0; j < 6; j++) {
+      for (let i = -1; i < 8; i++) {
+        const tone = b.range(0.94, 1.03);
+        const [x, y] = [i * 0.9 + (j % 2) * 0.45 + 0.006, j * 0.5 + 0.006];
+        b.rect(x, y, 0.888, 0.488, `rgb(${Math.round(tone * 214)},${Math.round(tone * 206)},${Math.round(tone * 194)})`);
+        b.raise(x, y, 0.888, 0.488, 0.015);
+      }
+    }
+    b.grain(1800, [0.006, 0.014], ['rgba(110,104,96,0.35)', 'rgba(255,252,246,0.35)']);
+    b.rect(3.7, 0, 0.55, 3, '#4c4a49');
+    b.window(0.5, 0.55, 2.8, 1.95, { panes: 3, frame: '#2f3235' });
+    b.rect(0.45, 0.5, 2.9, 0.75, 'rgba(205,220,228,0.28)');
+    b.rect(0.45, 1.24, 2.9, 0.04, '#c9cdd0');
+    b.window(4.8, 1.05, 1.5, 1.3, { frame: '#2f3235' });
+    b.slab(0, 0, 7, 0.14, '#dcd6cb', 0.04);
   },
   villa: (b) => {
     b.fill('#fbf8f2');
@@ -406,11 +297,30 @@ const PAINTERS: Record<Layer, Painter> = {
     b.rect(0.7, 0.25, 2.6, 0.55, 'rgba(150,150,150,0.35)');
   },
   villaBase: (b) => {
-    // 1층이 주차장인 다세대 주택
-    b.fill('#4a4c4f');
-    b.rect(0, 2.55, 7, 0.45, '#d9d3c8');
-    for (const x of [0, 3.3, 6.6]) b.rect(x, 0, 0.4, 3, '#cfc9be');
-    b.rect(3.9, 0, 1.3, 2.3, '#7d8a93');
+    // 1층이 주차장인 다세대 주택. 기둥 사이로 어두운 안쪽과 세워 둔 차가 보인다.
+    b.fill('#37393c');
+    b.fade(0, 0, 14, 1.6, '150,148,142', 0.55);
+    b.rect(0.85, 0.32, 1.75, 0.62, '#d9dcde');
+    b.rect(1.05, 0.94, 1.35, 0.5, '#d9dcde');
+    b.rect(1.13, 0.96, 1.19, 0.4, '#1d2328');
+    for (const x of [0.9, 2.29]) b.rect(x, 0.62, 0.26, 0.16, '#b3261e');
+    for (const x of [0.97, 2.23]) b.rect(x, 0.12, 0.24, 0.24, '#15171a');
+    b.rect(1.45, 0.42, 0.55, 0.14, '#f4f4f0');
+    b.rect(8.2, 0.6, 1.9, 0.5, '#23262a');
+    b.rect(0, 2.55, 14, 0.45, '#d9d3c8');
+    b.fade(0, 2.55, 14, 2.1, '6,8,12', 0.6);
+    for (const x of [0, 3.05, 6.62, 10.3, 13.62]) {
+      b.rect(x, 0, 0.38, 2.6, '#cfc9be');
+      b.raise(x, 0, 0.38, 2.6, 0.1);
+      b.rect(x, 0, 0.38, 0.5, '#e2b52c');
+      for (const y of [0.05, 0.3]) b.rect(x, y, 0.38, 0.12, '#33342f');
+    }
+    // 현관
+    b.rect(4, 0, 2.2, 2.5, '#b9b2a6');
+    b.rect(4.35, 0, 1.5, 2.2, '#4a5258');
+    b.glass(4.42, 0.06, 1.36, 2.08, 0.9);
+    b.rect(5.08, 0.05, 0.05, 2.1, '#2f3539');
+    b.slab(3.9, 2.3, 2.4, 0.2, '#efebe2', 0.3);
   },
   metal: (b) => {
     b.fill('#f4f5f5');
@@ -508,6 +418,8 @@ class Pile {
     texture.generateMipmaps = true;
     texture.anisotropy = anisotropy;
     texture.needsUpdate = true;
+    // 그래픽 장치에 올리고 나면 원본을 버려 메모리를 아낀다.
+    texture.onUpdate = () => (texture.image.data = new Uint8Array(0));
     return texture;
   }
 }

@@ -1,14 +1,6 @@
 /** 나무 하나의 모양. 잎 한 줌을 그린 조각을 여러 장 겹쳐 나무 모양을 만든다. */
-import {
-  BufferAttribute,
-  BufferGeometry,
-  DataTexture,
-  LinearFilter,
-  LinearMipmapLinearFilter,
-  RGBAFormat,
-  SRGBColorSpace,
-  Vector3,
-} from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RGBAFormat, SRGBColorSpace, Vector3, type BufferGeometry } from 'three';
+import { MeshBuilder } from './mesh';
 import type { PlantKind } from './plants';
 import { random } from './random';
 
@@ -135,11 +127,7 @@ export function leafTexture(anisotropy: number): DataTexture {
 }
 
 class Tree {
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly color: number[] = [];
-  private readonly index: number[] = [];
+  private readonly mesh = new MeshBuilder();
   private readonly next: () => number;
 
   constructor(seed: number) {
@@ -156,12 +144,13 @@ class Tree {
     return [(part % 2) * 0.5 + m + u * (0.5 - m * 2), (part < 2 ? 0.5 : 0) + m + v * (0.5 - m * 2)];
   }
 
-  private vertex(p: Vector3, n: Vector3, uv: [number, number], light: number): number {
-    this.position.push(p.x, p.y, p.z);
-    this.normal.push(n.x, n.y, n.z);
-    this.uv.push(...uv);
-    this.color.push(light, light, light);
-    return this.position.length / 3 - 1;
+  private vertex(p: Vector3, n: Vector3, [u, v]: [number, number], light: number): number {
+    return this.mesh.vertex(p.toArray(), n.toArray(), u, v, [light, light, light], 0);
+  }
+
+  private face([a, b, c, d]: readonly number[]): void {
+    this.mesh.triangle(a, b, c);
+    this.mesh.triangle(a, c, d);
   }
 
   /** 두 점을 잇는 줄기 */
@@ -179,7 +168,7 @@ class Tree {
         return this.vertex(p.clone().addScaledVector(n, r), n, this.spot(BARK, i / sides, v), 0.9);
       });
     const [low, high] = [ring(a, r0, 0), ring(b, r1, Math.min(1, long / 2.4))];
-    for (let i = 0; i < sides; i++) this.index.push(low[i], low[i + 1], high[i + 1], low[i], high[i + 1], high[i]);
+    for (let i = 0; i < sides; i++) this.face([low[i], low[i + 1], high[i + 1], high[i]]);
   }
 
   /** 잎 조각 한 장. core는 나무갓의 가운데로, 그쪽에서 멀수록 밝다. */
@@ -187,7 +176,7 @@ class Tree {
     const u = new Vector3(this.next() - 0.5, this.next() - 0.5, this.next() - 0.5).cross(facing).normalize();
     const v = facing.clone().cross(u).normalize();
     const flip = this.next() < 0.5 ? 1 : 0;
-    const corners = ([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => {
+    this.face(([[-1, -1], [1, -1], [1, 1], [-1, 1]] as const).map(([i, j]) => {
       const q = p.clone().addScaledVector(u, (i * size) / 2).addScaledVector(v, (j * size) / 2);
       const from = q.clone().sub(core).divide(reach);
       const deep = Math.min(1, from.length());
@@ -196,8 +185,7 @@ class Tree {
       n.normalize();
       const light = (0.42 + 0.58 * deep ** 1.6) * (0.78 + 0.22 * Math.min(1, Math.max(0, from.z * 0.5 + 0.5)));
       return this.vertex(q, n, this.spot(part, flip ? (1 - i) / 2 : (i + 1) / 2, (j + 1) / 2), light);
-    });
-    this.index.push(corners[0], corners[1], corners[2], corners[0], corners[2], corners[3]);
+    }));
   }
 
   /** 둥근 잎 덩이. 겉에는 바깥을 보는 조각을, 속에는 제멋대로인 조각을 넣는다. */
@@ -237,14 +225,7 @@ class Tree {
   }
 
   build(): BufferGeometry {
-    const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
-    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
-    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3));
-    geometry.setIndex(this.index);
-    geometry.computeBoundingSphere();
-    return geometry;
+    return this.mesh.build();
   }
 }
 

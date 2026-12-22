@@ -3,6 +3,7 @@
  * 바깥에 있는 모든 것이 여기의 빛을 함께 쓴다.
  */
 import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, ShaderMaterial, Vector3, type IUniform, type ShaderMaterialParameters } from 'three';
+import { PAINT } from './mesh';
 import { random } from './random';
 import type { Pt } from './types';
 
@@ -119,7 +120,7 @@ export function daylit(light: Light, { vertexHead = '', vertexBody = '', head = 
         vec3 spot = position;
         vec3 facing = normal;
         #ifdef USE_COLOR
-          vec3 paint = color;
+          vec3 paint = ${PAINT};
         #else
           vec3 paint = vec3(1.0);
         #endif

@@ -6,6 +6,7 @@ import { Grid } from './grid';
 import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import { random, seedOf } from './random';
 import type { RoadIndex } from './roads';
+import type { Arcade } from './shops';
 import type { MapData, Place, PlaceKind, Pt, Pt3 } from './types';
 import type { Walls } from './walls';
 import { roughWidth, type Writing } from './writing';
@@ -110,7 +111,7 @@ class Facades {
 
 const plain = (name: string): string => name.replace(/\s+/g, '');
 
-export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, walls: Walls): Writing[] {
+export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, arcade: Arcade, walls: Walls): Writing[] {
   const out: Writing[] = [];
   const near = new Grid<Site>(40);
   for (const site of sites) {
@@ -133,7 +134,7 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
 
   for (const site of sites) {
     const { name, kind } = site.building;
-    if (!name || kind === 'apartment' || kind === 'frame' || /^\d+동?$/.test(name)) continue;
+    if (!name || kind === 'apartment' || kind === 'frame' || kind === 'shop' || /^\d+동?$/.test(name)) continue;
     const c = centroid(site.ring);
     const short = name.replace(/\s*\(.*\)\s*$/, '');
     if (kind === 'school' || kind === 'public') facades.hang(site, c, short, 1.15, kind === 'public' ? WHITE : undefined, rgb('#1d3d66'), Math.max(4.1, site.building.height - 1.2));
@@ -169,9 +170,11 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
     else placeSign(place);
   }
 
-  function placeSign({ kind, name, p }: Place): void {
+  function placeSign(place: Place): void {
+    const { kind, name, p } = place;
     const site = buildingAt(p, 28);
     if (site && plain(site.building.name).includes(plain(name))) return;
+    if (site && arcade.host(site.building, place)) return;
     const list = BOARDS[kind];
     const [board, ink] = list[Math.floor(random(seedOf(name))() * list.length)];
     if (site && facades.hang(site, p, name, 0.8, board, ink)) return;

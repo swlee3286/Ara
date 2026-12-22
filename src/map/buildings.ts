@@ -1,11 +1,12 @@
 /** 건물 세우기: 지도의 모양을 층수만큼 올리고 종류에 맞는 벽과 지붕을 붙인다. */
 import type { Cells } from './cells';
-import { isStorefront, signBand } from './details';
-import { centroid, dist, insidePolygon, signedArea } from './geom';
+import { centroid, dist, distToSegment, insidePolygon, signedArea } from './geom';
+import { Grid } from './grid';
 import { LAYERS, type Layer } from './layers';
 import { blend, rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import { random } from './random';
 import type { RoadIndex } from './roads';
+import { frontOf, unitsOf, type Arcade } from './shops';
 import type { Area, Building, MapData, Pt } from './types';
 import type { Walls } from './walls';
 import { DOWN_STEP, type Writing } from './writing';
@@ -19,7 +20,8 @@ const NEW_ACCENTS = colors(['#6b6f75', '#8a6f58', '#4f5b66', '#7d7468', '#5c6b62
 const OLD_WALLS = colors(['#fdf6e8', '#f3f5ef', '#faeee2', '#eef3f6', '#f8f1ec', '#f4f1e4']);
 const OLD_ACCENTS = colors(['#5d8fb8', '#c27d55', '#5f9a7a', '#b98d3e', '#8b7fb0', '#c0695f']);
 const SHOP_WALLS = colors(['#ffffff', '#f6efe4', '#ece9e6', '#f4e6d6', '#e3e8ea']);
-const BRICKS = colors(['#b8735a', '#c98f6e', '#a8624e', '#d8c3a6', '#cdb291']);
+/** 벽돌과 돌은 무늬에 제 색이 있어 살짝만 다르게 물들인다. */
+const BRICKS = colors(['#ffffff', '#f3e2d6', '#fff0dc', '#e6d6cc']);
 const VILLAS = colors(['#ffffff', '#f7ecd9', '#ecdcc6', '#e6e2da', '#dfe4e2']);
 const METALS = colors(['#eef1f2', '#dfe6ea', '#ece6d6', '#cfdbe2', '#e4e6e3']);
 const SHEETS = colors(['#4d80ad', '#8b9398', '#5f8e74', '#a2604e', '#6d7a86', '#3f6f9a']);
@@ -89,7 +91,7 @@ function lookOf({ building, ring, complex }: Site, r: () => number): Look {
       const tall = levels >= 8 && r() < 0.5;
       return {
         ...flat,
-        base: pick(['shopBase1', 'shopBase2', 'shopBase3'] as const, r()),
+        base: 'shopBack',
         front: tall ? 'glass' : pick(['shopFront1', 'shopFront2', 'shopFront3'] as const, r()),
         back: tall ? 'glass' : 'shopBack',
         wall: pick(SHOP_WALLS, r()),
@@ -98,13 +100,14 @@ function lookOf({ building, ring, complex }: Site, r: () => number): Look {
       };
     }
     case 'house': {
-      const villa = levels >= 3 || r() < 0.35;
+      const villa = levels >= 3;
+      const front = pick(villa ? (['villa', 'villa', 'brick', 'granite', 'granite'] as const) : (['brick', 'brick', 'villa'] as const), r());
       return {
         ...flat,
-        base: villa && levels >= 3 ? 'villaBase' : villa ? 'villa' : 'brick',
-        front: villa ? 'villa' : 'brick',
-        back: villa ? 'villa' : 'brick',
-        wall: pick(villa ? VILLAS : BRICKS, r()),
+        base: villa ? 'villaBase' : front,
+        front,
+        back: front,
+        wall: pick(front === 'villa' ? VILLAS : BRICKS, r()),
         roof: pass,
         gable: !villa && ring.length === 4 && r() < 0.5 ? 1.8 : 0,
       };
@@ -136,7 +139,7 @@ function face(mesh: MeshBuilder, a: Pt, b: Pt, z0: number, z1: number, layer: La
   const [w, h] = LAYERS[layer];
   const length = dist(a, b);
   // 창문이 반쪽으로 잘리지 않게 무늬 수를 정수로 맞춘다.
-  const across = layer === 'blank' || layer === 'concrete' ? length / w : Math.max(1, Math.round(length / w));
+  const across = layer === 'blank' || layer === 'concrete' ? length / w : layer.startsWith('shopFront') ? unitsOf(length) / 3 : Math.max(1, Math.round(length / w));
   mesh.quad(
     [
       [a[0], a[1], z0],
@@ -160,9 +163,24 @@ export function sitesOf(map: MapData): Site[] {
   });
 }
 
-/** small에는 멀리서는 보이지 않는 것(앞으로 나온 간판)을 따로 담는다. */
-export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, small: Cells<MeshBuilder>, walls: Walls): Writing[] {
+/** 가게가 들어설 벽은 arcade에 맡긴다. 1층 유리창과 간판은 거기에서 단다. */
+export function buildBuildings(map: MapData, sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, arcade: Arcade, walls: Walls): Writing[] {
   const writings: Writing[] = [];
+  const lanes = new Grid<[Pt, Pt]>(32);
+  for (const { kind, pts } of map.lines) {
+    if (kind !== 'path') continue;
+    for (let i = 1; i < pts.length; i++) {
+      const [a, b] = [pts[i - 1], pts[i]];
+      lanes.add([a, b], Math.min(a[0], b[0]) - 9, Math.min(a[1], b[1]) - 9, Math.max(a[0], b[0]) + 9, Math.max(a[1], b[1]) + 9);
+    }
+  }
+  /** 차도나 보행자길이 바로 앞에 있는지 */
+  const busy = (x: number, y: number): boolean => {
+    let hit = roads.clearance(x, y, 14) < 14;
+    if (!hit) lanes.each(x, y, x, y, ([a, b]) => void (hit ||= distToSegment([x, y], a, b) < 9));
+    return hit;
+  };
+  const homes = sites.filter((s) => s.building.kind === 'apartment').map((s) => ({ p: centroid(s.ring), recent: isRecent(s.building, s.complex) }));
   sites.forEach((site, i) => {
     const { building, ring } = site;
     const r = random(i * 7919 + 17);
@@ -174,6 +192,17 @@ export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<Mes
     const longest = Math.max(...ring.map((a, k) => dist(a, ring[(k + 1) % ring.length])));
     const base = Math.min(look.baseHeight, height);
     const soft = shade(look.wall, 0.74);
+    const shops = building.kind === 'shop' || (building.kind === 'house' && levels >= 3 && r() < 0.14);
+    const hall =
+      shops &&
+      arcade.add(building, {
+        seed: i * 613 + 29,
+        middle: c,
+        levels: building.kind === 'shop' ? levels : 1,
+        wall: look.wall,
+        glass: look.front === 'glass',
+        tidy: building.kind === 'shop' && homes.reduce((a, b) => (dist(b.p, c) < dist(a.p, c) ? b : a)).recent,
+      });
     const parapet = look.gable || building.kind === 'frame' ? 0 : building.kind === 'house' || building.kind === 'other' ? 0.5 : 1;
 
     for (const [part, loop] of [ring, ...holes].entries()) {
@@ -187,14 +216,11 @@ export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<Mes
         let upper: Layer = look.front;
         if (end || (look.side && length < 5)) upper = look.side!;
         else if (building.kind === 'apartment') upper = n[1] < 0.25 ? look.front : look.back;
-        else if (building.kind === 'shop') {
-          const [x, y] = [(a[0] + b[0]) / 2 + n[0] * 9, (a[1] + b[1]) / 2 + n[1] * 9];
-          upper = length >= 5 && roads.clearance(x, y, 14) < 14 ? look.front : look.back;
-        }
-        if (length < LAYERS[upper][0] * 0.4) upper = 'blank';
-        const lower: Layer = upper === 'blank' ? 'blank' : building.kind === 'shop' && upper === look.back ? look.back : look.base;
-        face(mesh, a, b, 0, base, lower, soft, look.wall);
-        if (isStorefront(lower)) signBand(small.at(c[0], c[1]), a, b, n, lower, look.wall, Math.max(1, Math.round(length / LAYERS[lower][0])));
+        const open = hall && part === 0 && length >= 5 && busy((a[0] + b[0]) / 2 + n[0] * 9, (a[1] + b[1]) / 2 + n[1] * 9);
+        if (building.kind === 'shop') upper = open ? look.front : look.back;
+        if (length < LAYERS[upper][0] * 0.4 && !open) upper = 'blank';
+        if (open) hall.fronts.push(frontOf(a, b, n));
+        else face(mesh, a, b, 0, base, upper === 'blank' ? 'blank' : look.base, soft, look.wall);
         if (height > base + 0.1) face(mesh, a, b, base, height, upper, look.wall, look.wall, base);
         if (parapet) face(mesh, a, b, height, height + parapet, 'concrete', look.accent, look.accent);
         if (end && building.kind === 'apartment' && length > 6) sideWall(writings, site, a, b, n, look);

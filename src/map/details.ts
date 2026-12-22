@@ -1,4 +1,4 @@
-/** 가까이에서 보이는 자잘한 것: 솟은 연석, 앞으로 나온 가게 간판, 벽 아래와 길가의 때, 맨홀 */
+/** 가까이에서 보이는 자잘한 것: 솟은 연석, 벽 아래와 길가의 때, 맨홀 */
 import { CELL, Cells, meshCells } from './cells';
 import { along, dist, distToSegment, slice } from './geom';
 import { Grid } from './grid';
@@ -188,18 +188,3 @@ function manhole(mesh: MeshBuilder, [x, y]: Pt): void {
   disc(0.42, gray(0.82));
   disc(0.33, gray(0.7));
 }
-
-/** 가게 간판 띠를 벽 앞으로 꺼낸다. 벽 무늬에서 간판이 그려진 높이만 잘라 쓴다. */
-export function signBand(mesh: MeshBuilder, a: Pt, b: Pt, n: Pt, layer: keyof typeof LAYERS, color: Rgb, across: number): void {
-  const [z0, z1, out] = [2.04, 2.96, 0.24];
-  const tall = LAYERS[layer][1];
-  const at = (p: Pt, d: number, z: number): Pt3 => [p[0] + n[0] * d, p[1] + n[1] * d, z];
-  mesh.quad([at(a, out, z0), at(b, out, z0), at(b, out, z1), at(a, out, z1)], { color, layer, uv: [0, z0 / tall, across, z1 / tall] });
-  const steel = rgb('#8f9396');
-  mesh.quad([at(a, out, z1), at(b, out, z1), at(b, 0, z1), at(a, 0, z1)], { color: steel });
-  mesh.quad([at(a, 0, z0), at(b, 0, z0), at(b, out, z0), at(a, out, z0)], { color: shade(steel, 0.7) });
-  mesh.quad([at(a, 0, z0), at(a, out, z0), at(a, out, z1), at(a, 0, z1)], { color: steel });
-  mesh.quad([at(b, out, z0), at(b, 0, z0), at(b, 0, z1), at(b, out, z1)], { color: steel });
-}
-
-export const isStorefront = (layer: string): boolean => layer.startsWith('shopBase');

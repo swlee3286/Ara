@@ -28,29 +28,67 @@ export function triangulate(outer: readonly Pt[], holes: readonly (readonly Pt[]
   return ShapeUtils.triangulateShape(ring(outer), holes.map(ring));
 }
 
+type Numbers = Float32Array | Int16Array | Uint8Array | Uint32Array;
+
+/** 차면 두 배로 늘어나는 숫자 그릇 */
+class Bin<T extends Numbers> {
+  size = 0;
+
+  constructor(private list: T) {}
+
+  /** 숫자를 담고, 담기 시작한 자리를 돌려준다. */
+  put(...values: number[]): number {
+    const at = this.size;
+    this.size += values.length;
+    if (this.size > this.list.length) {
+      const more = new (this.list.constructor as new (size: number) => T)(Math.max(this.size, this.list.length * 2, 48));
+      more.set(this.list);
+      this.list = more;
+    }
+    for (let i = 0; i < values.length; i++) this.list[at + i] = values[i];
+    return at;
+  }
+
+  /** 담긴 것을 꺼내고 그릇을 비운다. */
+  take(): T {
+    const out = this.list.slice(0, this.size) as T;
+    this.list = this.list.slice(0, 0) as T;
+    this.size = 0;
+    return out;
+  }
+}
+
+/** 그래픽 장치에 올리고 나면 원본을 버려 메모리를 아낀다. */
+export function once<T extends BufferAttribute>(attribute: T): T {
+  return attribute.onUpload(() => (attribute.array = attribute.array.slice(0, 0)));
+}
+
+/** 꼭짓점마다 한 바이트씩 담는 색(어두운 쪽이 촘촘하도록 제곱근으로)과 무늬 번호. 셰이더에서는 PAINT와 LAYER로 푼다. */
+export const pack = ([r, g, b]: Rgb, layer = 0): [number, number, number, number] => [Math.sqrt(Math.min(1, r)) * 255 + 0.5, Math.sqrt(Math.min(1, g)) * 255 + 0.5, Math.sqrt(Math.min(1, b)) * 255 + 0.5, layer];
+export const PAINT = '(color.rgb * color.rgb)';
+export const LAYER = 'floor(color.a * 255.0 + 0.5)';
+
+/** 모양을 다 담은 뒤 build를 한 번 부르면 그릇이 비워진다. */
 export class MeshBuilder {
-  private readonly position: number[] = [];
-  private readonly normal: number[] = [];
-  private readonly uv: number[] = [];
-  private readonly color: number[] = [];
-  private readonly layer: number[] = [];
-  private readonly index: number[] = [];
+  private readonly position = new Bin(new Float32Array(0));
+  private readonly normal = new Bin(new Int16Array(0));
+  private readonly uv = new Bin(new Float32Array(0));
+  private readonly color = new Bin(new Uint8Array(0));
+  private readonly index = new Bin(new Uint32Array(0));
 
   get triangles(): number {
-    return this.index.length / 3;
+    return this.index.size / 3;
   }
 
   vertex(p: Vec3, n: Vec3, u: number, v: number, color: Rgb, layer: number): number {
-    this.position.push(p[0], p[1], p[2]);
-    this.normal.push(n[0], n[1], n[2]);
-    this.uv.push(u, v);
-    this.color.push(color[0], color[1], color[2]);
-    this.layer.push(layer);
-    return this.layer.length - 1;
+    this.position.put(p[0], p[1], p[2]);
+    this.normal.put(n[0] * 32767, n[1] * 32767, n[2] * 32767, 0);
+    this.color.put(...pack(color, layer));
+    return this.uv.put(u, v) / 2;
   }
 
   triangle(a: number, b: number, c: number): void {
-    this.index.push(a, b, c);
+    this.index.put(a, b, c);
   }
 
   /** 네 점은 바깥에서 볼 때 반시계 방향. 무늬는 a→b가 가로, a→d가 세로이다. */
@@ -69,7 +107,7 @@ export class MeshBuilder {
     this.vertex(b, n, u1, v0, color, l);
     this.vertex(c, n, u1, v1, top, l);
     this.vertex(d, n, u0, v1, top, l);
-    this.index.push(i, i + 1, i + 2, i, i + 2, i + 3);
+    this.index.put(i, i + 1, i + 2, i, i + 2, i + 3);
   }
 
   /** 위(up=1)나 아래(-1)를 보는 평평한 면. 무늬는 지도 좌표를 tile로 나눠 붙인다. */
@@ -81,12 +119,11 @@ export class MeshBuilder {
   ): void {
     const l = layerIndex(layer);
     const all = [...outer, ...holes.flat()];
-    const base = this.layer.length;
-    for (const p of all) this.vertex([p[0], p[1], z], [0, 0, up], p[0] / tile, p[1] / tile, color, l);
+    const [base] = all.map((p) => this.vertex([p[0], p[1], z], [0, 0, up], p[0] / tile, p[1] / tile, color, l));
     for (const [a, b, c] of triangulate(outer, holes)) {
       const ccw = signedArea([all[a], all[b], all[c]]) > 0;
-      if (ccw === up > 0) this.index.push(base + a, base + b, base + c);
-      else this.index.push(base + a, base + c, base + b);
+      if (ccw === up > 0) this.triangle(base + a, base + b, base + c);
+      else this.triangle(base + a, base + c, base + b);
     }
   }
 
@@ -132,7 +169,7 @@ export class MeshBuilder {
     for (let i = 1; i < rings.length; i++) {
       for (let k = 0; k < sides; k++) {
         const [a, b, c, d] = [rings[i - 1][k], rings[i - 1][k + 1], rings[i][k + 1], rings[i][k]];
-        this.index.push(a, b, c, a, c, d);
+        this.index.put(a, b, c, a, c, d);
       }
     }
   }
@@ -145,7 +182,7 @@ export class MeshBuilder {
       const part = new BufferGeometry();
       for (const [name, attribute] of Object.entries(all.attributes)) part.setAttribute(name, attribute);
       const list = index.slice((ends[i - 1] ?? 0) * 3, end * 3);
-      part.setIndex(new BufferAttribute(list, 1));
+      part.setIndex(once(new BufferAttribute(list, 1)));
       const box = new Box3();
       const p = new Vector3();
       for (const k of list) box.expandByPoint(p.fromBufferAttribute(all.getAttribute('position'), k));
@@ -156,13 +193,12 @@ export class MeshBuilder {
 
   build(): BufferGeometry {
     const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(this.position), 3));
-    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(this.normal), 3));
-    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(this.uv), 2));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(this.color), 3));
-    geometry.setAttribute('layer', new BufferAttribute(new Float32Array(this.layer), 1));
-    const many = this.layer.length > 65535;
-    geometry.setIndex(new BufferAttribute(many ? new Uint32Array(this.index) : new Uint16Array(this.index), 1));
+    geometry.setAttribute('position', once(new BufferAttribute(this.position.take(), 3)));
+    geometry.setAttribute('normal', once(new BufferAttribute(this.normal.take(), 4, true)));
+    geometry.setAttribute('uv', once(new BufferAttribute(this.uv.take(), 2)));
+    geometry.setAttribute('color', once(new BufferAttribute(this.color.take(), 4, true)));
+    const index = this.index.take();
+    geometry.setIndex(once(new BufferAttribute(geometry.attributes.position.count > 65535 ? index : new Uint16Array(index), 1)));
     geometry.computeBoundingSphere();
     return geometry;
   }

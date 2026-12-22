@@ -2,6 +2,9 @@
 import type { Rgb } from './mesh';
 import type { Pt3 } from './types';
 
+/** 글씨체. 없으면 보통 고딕이다. heavy는 더 굵은 글씨, brush는 붓글씨 느낌 */
+export type Face = 'heavy' | 'brush';
+
 export interface Writing {
   text: string;
   /** 글자 가운데 */
@@ -15,6 +18,7 @@ export interface Writing {
   color: Rgb;
   /** 글자 뒤에 대는 판의 색. 없으면 벽에 바로 쓴다. */
   board?: Rgb;
+  face?: Face;
   /** 멀리서도 보여야 하는 큰 글자 */
   far?: boolean;
   /** 위에서 아래로 쓴다. 이때 width는 쓰지 않는다. */

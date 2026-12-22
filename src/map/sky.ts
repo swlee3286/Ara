@@ -1,8 +1,6 @@
 /** 하늘과 구름, 멀리 보이는 산, 유리에 비칠 풍경 */
 import {
   BackSide,
-  BufferAttribute,
-  BufferGeometry,
   Color,
   DoubleSide,
   HalfFloatType,
@@ -21,6 +19,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { DAYLIGHT, daylit, glsl, sunDirection, type Light } from './light';
+import { MeshBuilder } from './mesh';
 
 export const HORIZON = new Color('#c9dcea');
 
@@ -192,21 +191,23 @@ export function makeSky(light: Light, picture: Texture): Mesh {
  * 지도 밖의 산줄기. 남쪽의 높은 산은 이 동네 어디서나 보이는 계양산(395m)이고,
  * 나머지는 지평선이 허전하지 않게 두른 낮은 산이다.
  */
+/** 햇빛을 셈하지 않는 면 */
+const NOWHERE = [0, 0, 0];
+
 export function makeFarHills(light: Light): Mesh {
-  const position: number[] = [];
-  const color: number[] = [];
-  const index: number[] = [];
+  const mesh = new MeshBuilder();
   const ridge = (radius: number, height: (a: number) => number, tint: Color, steps = 180) => {
-    const base = position.length / 3;
+    const low = tint.clone().lerp(HORIZON, 0.55);
+    let before = [0, 0];
     for (let i = 0; i <= steps; i++) {
       const a = (i / steps) * Math.PI * 2;
       const [x, y] = [Math.cos(a) * radius, Math.sin(a) * radius];
-      position.push(x, y, -30, x, y, height(a));
-      const low = tint.clone().lerp(HORIZON, 0.55);
-      color.push(low.r, low.g, low.b, tint.r, tint.g, tint.b);
-      if (i === 0) continue;
-      const k = base + i * 2;
-      index.push(k - 2, k - 1, k, k, k - 1, k + 1);
+      const now = [mesh.vertex([x, y, -30], NOWHERE, 0, 0, [low.r, low.g, low.b], 0), mesh.vertex([x, y, height(a)], NOWHERE, 0, 0, [tint.r, tint.g, tint.b], 0)];
+      if (i) {
+        mesh.triangle(before[0], before[1], now[0]);
+        mesh.triangle(now[0], before[1], now[1]);
+      }
+      before = now;
     }
   };
   const wave = (a: number, n: number, s: number) => Math.sin(a * n + s) * 0.5 + 0.5;
@@ -224,12 +225,7 @@ export function makeFarHills(light: Light): Mesh {
   );
   ridge(5900, (a) => 25 + 80 * wave(a, 4, 4) * wave(a, 9, 0.7) + 18 * wave(a, 31, 1.4), new Color('#83a0a6'));
   ridge(7600, (a) => 90 + 130 * wave(a, 3, 1) * wave(a, 7, 2.2) + 30 * wave(a, 23, 0.4), new Color('#9fb8c8'));
-  const geometry = new BufferGeometry();
-  geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
-  geometry.setAttribute('normal', new BufferAttribute(new Float32Array(position.length), 3));
-  geometry.setAttribute('color', new BufferAttribute(new Float32Array(color), 3));
-  geometry.setIndex(index);
-  const hills = new Mesh(geometry, daylit(light, { side: DoubleSide, hazy: false, body: 'c = vPaint * 1.05;' }));
+  const hills = new Mesh(mesh.build(), daylit(light, { side: DoubleSide, hazy: false, body: 'c = vPaint * 1.05;' }));
   hills.frustumCulled = false;
   return hills;
 }

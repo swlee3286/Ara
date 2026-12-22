@@ -22,11 +22,13 @@ export const LAYERS = {
   shopFront1: [12, 6],
   shopFront2: [12, 6],
   shopFront3: [12, 6],
+  board: [1, 1],
   shopBack: [9, 6],
   glass: [9, 6],
-  brick: [6, 3],
+  brick: [7, 3],
+  granite: [7, 3],
   villa: [7, 3],
-  villaBase: [7, 3],
+  villaBase: [14, 3],
   metal: [12, 6],
   metalBase: [12, 6],
   school: [9, 3],
@@ -45,3 +47,7 @@ export const GROUND_LAYERS = LAYER_NAMES.slice(0, LAYER_NAMES.indexOf('water') +
 
 const INDEX = new Map(LAYER_NAMES.map((name, i) => [name, i]));
 export const layerIndex = (layer: Layer): number => INDEX.get(layer)!;
+
+/** 1층 가게의 유리창 안 모습. shopBase 무늬 한 장에 세 칸씩 이 순서로 그려 둔다. */
+export const ROOMS = ['eat', 'cafe', 'mart', 'clinic', 'office', 'beauty', 'wash', 'goods', 'empty'] as const;
+export type Room = (typeof ROOMS)[number];

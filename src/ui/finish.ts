@@ -31,6 +31,7 @@ import {
   type WebGLRenderer,
 } from 'three';
 import { BRIGHT, DAYLIGHT, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
+import { LAYER, PAINT } from '../map/mesh';
 import { random } from '../map/random';
 import { SunShadow } from '../map/shadow';
 
@@ -147,6 +148,7 @@ export class CabinLight {
     dots.setAttribute('position', shape.getAttribute('position'));
     dots.setAttribute('normal', shape.getAttribute('normal'));
     dots.setAttribute('cell', new BufferAttribute(cells, 2));
+    dots.boundingSphere = shape.boundingSphere;
 
     const probe = new SunShadow(this.renderer, 1.7, 3, 384);
     for (const mesh of this.shadow.scene.children) {
@@ -235,7 +237,6 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
     side: DoubleSide,
     uniforms: { ...light, ...ride, openMap: { value: baked ? open : null } },
     vertexShader: `
-      attribute float layer;
       ${baked ? 'uniform sampler2D openMap;' : ''}
       ${SHADOWS}
       uniform mat3 carWay;
@@ -254,8 +255,8 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vec4 spot = modelMatrix * vec4(position, 1.0);
         vSpot = spot.xyz;
         vFacing = mat3(modelMatrix) * normal;
-        vPaint = color;
-        vTouch = int(layer + 0.5);
+        vPaint = ${PAINT};
+        vTouch = int(${LAYER});
         vOpen = ${baked ? 'texelFetch(openMap, ivec2(gl_VertexID % 256, gl_VertexID / 256), 0).rgb' : 'vec3(0.0)'};
         // 건물과 나무의 그림자는 크기가 커서 꼭짓점마다 살펴도 충분하다.
         vLit = ${sunny ? 'sunlit(carSpot + carWay * vSpot, vec3(0.0))' : '0.0'};

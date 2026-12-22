@@ -7,6 +7,7 @@ import { LAYERS, layerIndex } from './layers';
 import { blend, rgb, type MeshBuilder } from './mesh';
 import { noPlants, placePlants, type Plants } from './plants';
 import { RoadIndex } from './roads';
+import { Arcade } from './shops';
 import { buildSigns } from './signs';
 import { streamBeds } from './streams';
 import { buildStructures, type Portal } from './structures';
@@ -27,6 +28,8 @@ export interface Shapes {
   cells: Cells<MeshBuilder>;
   /** 멀리서는 보이지 않는 것 */
   small: Cells<MeshBuilder>;
+  /** 가게 간판 */
+  boards: Cells<MeshBuilder>;
   hills: Cells<MeshBuilder>;
   stains: Cells<MeshBuilder>;
   plants: Cells<Plants>;
@@ -37,15 +40,18 @@ export function buildShapes(map: MapData): Shapes {
   const roads = new RoadIndex(map);
   const terrain = buildTerrain(map, roads);
   const walls = new Walls();
-  const [cells, small] = [meshCells(), meshCells()];
+  const [cells, small, boards] = [meshCells(), meshCells(), meshCells()];
   const beds = streamBeds(map, roads);
   const { openings, portals } = buildStructures(map, cells, walls, beds);
   const sites = sitesOf(map);
+  const arcade = new Arcade();
   const writings = [
-    ...buildBuildings(sites, roads, cells, small, walls),
-    ...buildSigns(map, sites, roads, cells, walls),
+    ...buildBuildings(map, sites, roads, cells, arcade, walls),
+    ...buildSigns(map, sites, roads, cells, arcade, walls),
     ...buildWorks(map, roads, cells, walls),
   ];
+  // 지도에 이름이 있는 가게가 자리를 잡은 뒤에 남은 칸을 채운다.
+  writings.push(...arcade.open(cells, boards));
   for (const { board, p, right, size, width, text } of writings) {
     if (!board) continue;
     const half = Math.min(width, roughWidth(text, size)) / 2 + size * 0.25;
@@ -67,6 +73,7 @@ export function buildShapes(map: MapData): Shapes {
     openings,
     cells,
     small,
+    boards,
     hills: hillMesh(terrain, portals),
     stains: buildStains(map, roads, plants),
     plants,

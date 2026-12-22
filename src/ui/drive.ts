@@ -4,6 +4,7 @@ import { Car, WHEELBASE, type Pose } from '../car/car';
 import { Keys, type Press } from '../car/keys';
 import { Surface } from '../car/surface';
 import { Letters } from '../map/letters';
+import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
 import { World } from '../map/world';
@@ -32,6 +33,7 @@ export class Drive {
   readonly car: Car;
   private readonly renderer: WebGLRenderer;
   private readonly world: World;
+  private readonly roads: RoadIndex;
   private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
   private readonly hud = new Hud();
@@ -53,7 +55,7 @@ export class Drive {
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
-    private readonly shapes: Shapes,
+    shapes: Shapes,
     /** Esc를 눌렀을 때 */
     onPause: () => void,
   ) {
@@ -62,8 +64,9 @@ export class Drive {
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    const letters = new Letters(shapes.writings.map((w) => w.text), sharp);
+    const letters = new Letters(shapes.writings, sharp);
     this.world = new World(this.renderer, shapes, letters, sharp);
+    this.roads = shapes.roads;
     const cabin = new CabinLight(this.renderer, 1024);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
     this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures);
@@ -203,9 +206,9 @@ export class Drive {
   private roadName(): string {
     const { x, y, z, heading } = this.car;
     const [fx, fy] = [x + Math.cos(heading) * 2, y + Math.sin(heading) * 2];
-    const junction = Math.abs(z) < 0.5 ? this.shapes.roads.junctionAt(fx, fy) : null;
+    const junction = Math.abs(z) < 0.5 ? this.roads.junctionAt(fx, fy) : null;
     if (junction?.named) return junction.name;
-    const spot = this.shapes.roads.at(fx, fy, z, 1);
+    const spot = this.roads.at(fx, fy, z, 1);
     return spot ? spot.road.name : junction ? this.road : '';
   }
 

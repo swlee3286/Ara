@@ -2,6 +2,7 @@
 import { BackSide, CustomBlending, DoubleSide, MeshBasicMaterial, ShaderMaterial, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
 import { layerIndex } from './layers';
 import { BRIGHT, daylit, glsl, REACH, sunDirection, type Light } from './light';
+import { LAYER, PAINT } from './mesh';
 import type { Textures } from './textures';
 
 /** 이미 칠한 색에 곱해서 어둡게 한다. */
@@ -9,8 +10,8 @@ const MULTIPLY = { depthTest: false, depthWrite: false, blending: CustomBlending
 
 /** 무늬 자리와 무늬 번호. 번호는 세 점이 모두 같으므로 사이를 메우지 않고 그대로 넘긴다. */
 const TILED = {
-  vertexHead: 'attribute float layer;\nvarying vec2 vTile;\nflat varying float vLayer;',
-  vertexBody: 'vTile = uv;\nvLayer = layer;',
+  vertexHead: 'varying vec2 vTile;\nflat varying float vLayer;',
+  vertexBody: `vTile = uv;\nvLayer = ${LAYER};`,
 };
 const TILE_HEAD = 'varying vec2 vTile;\nflat varying float vLayer;';
 
@@ -143,7 +144,7 @@ export const stainSkin = (rest: ShaderMaterialParameters): Material =>
     ...MULTIPLY,
     ...rest,
     vertexColors: true,
-    vertexShader: 'varying vec3 vPaint;\nvoid main() {\n  vPaint = color;\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    vertexShader: `varying vec3 vPaint;\nvoid main() {\n  vPaint = ${PAINT};\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}`,
     fragmentShader: 'varying vec3 vPaint;\nvoid main() {\n  gl_FragColor = vec4(vPaint, 1.0);\n}',
   });
 

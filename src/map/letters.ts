@@ -8,7 +8,8 @@ import {
   SRGBColorSpace,
   type Texture,
 } from 'three';
-import { DOWN_STEP, type Writing } from './writing';
+import { once, pack } from './mesh';
+import { DOWN_STEP, type Face, type Writing } from './writing';
 
 const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'NanumGothic', sans-serif";
 const PX = 56;
@@ -17,6 +18,8 @@ const CELL_H = 72;
 const COLUMNS = 32;
 /** 빈칸의 폭(글자 높이의 배) */
 const SPACE = 0.32;
+
+const CORNERS = [[-1, -1], [1, -1], [1, 1], [-1, 1]] as const;
 
 /** 글자 하나가 그려진 자리와 폭 */
 interface Spot {
@@ -27,31 +30,46 @@ interface Spot {
   advance: number;
 }
 
+/** 글씨체마다: 글꼴과 획을 두껍게 하는 정도 */
+const FACES: Record<Face | 'plain', { font: string; bold: number }> = {
+  plain: { font: `700 ${PX}px ${FONT}`, bold: 0 },
+  heavy: { font: `800 ${PX}px 'HY헤드라인M', ${FONT}`, bold: 5 },
+  brush: { font: `700 ${PX}px '궁서', 'Gungsuh', '바탕', 'Batang', 'AppleMyungjo', 'NanumMyeongjo', 'Noto Serif KR', serif`, bold: 2.4 },
+};
+
 export class Letters {
   readonly texture: Texture;
   readonly size: { width: number; height: number };
   private readonly spots = new Map<string, Spot>();
 
-  constructor(texts: Iterable<string>, anisotropy: number) {
-    const letters = [...new Set([...texts].join(''))].filter((c) => c.trim());
+  constructor(writings: Iterable<Pick<Writing, 'text' | 'face'>>, anisotropy: number) {
+    const letters = new Set<string>();
+    for (const { text, face = 'plain' } of writings) for (const c of text) if (c.trim()) letters.add(`${face} ${c}`);
     const canvas = document.createElement('canvas');
     canvas.width = COLUMNS * CELL_W;
-    canvas.height = Math.max(1, Math.ceil(letters.length / COLUMNS)) * CELL_H;
+    canvas.height = Math.max(1, Math.ceil(letters.size / COLUMNS)) * CELL_H;
     const ctx = canvas.getContext('2d')!;
-    ctx.font = `700 ${PX}px ${FONT}`;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
-    ctx.fillStyle = '#ffffff';
-    letters.forEach((letter, i) => {
+    ctx.fillStyle = ctx.strokeStyle = '#ffffff';
+    ctx.lineJoin = 'round';
+    [...letters].sort().forEach((key, i) => {
+      const [face, letter] = key.split(' ') as [Face | 'plain', string];
+      const { font, bold } = FACES[face];
+      if (ctx.font !== font) ctx.font = font;
       const x = (i % COLUMNS) * CELL_W;
       const y = Math.floor(i / COLUMNS) * CELL_H;
-      ctx.fillText(letter, x + CELL_W / 2, y + CELL_H / 2, CELL_W - 4);
-      this.spots.set(letter, {
+      ctx.fillText(letter, x + CELL_W / 2, y + CELL_H / 2, CELL_W - 4 - bold);
+      if (bold) {
+        ctx.lineWidth = bold;
+        ctx.strokeText(letter, x + CELL_W / 2, y + CELL_H / 2, CELL_W - 4 - bold);
+      }
+      this.spots.set(key, {
         u0: x / canvas.width,
         u1: (x + CELL_W) / canvas.width,
         v0: 1 - (y + CELL_H) / canvas.height,
         v1: 1 - y / canvas.height,
-        advance: Math.min(CELL_W - 4, ctx.measureText(letter).width) / PX,
+        advance: Math.min(CELL_W - 4, ctx.measureText(letter).width + bold) / PX,
       });
     });
     const map = new CanvasTexture(canvas);
@@ -64,31 +82,36 @@ export class Letters {
   }
 
   build(writings: readonly Writing[]): BufferGeometry {
-    const position: number[] = [];
-    const normal: number[] = [];
-    const uv: number[] = [];
-    const color: number[] = [];
-    const index: number[] = [];
+    const lines = writings.map((w) => [...w.text].map((c) => this.spots.get(`${w.face ?? 'plain'} ${c}`) ?? null));
+    const count = lines.reduce((sum, line) => sum + line.filter(Boolean).length, 0);
+    const position = new Float32Array(count * 12);
+    const normal = new Int8Array(count * 16);
+    const uv = new Uint16Array(count * 8);
+    const color = new Uint8Array(count * 16);
+    const index = new (count * 4 > 65535 ? Uint32Array : Uint16Array)(count * 6);
+    let n = 0;
     /** 가운데가 벽 위의 (x, z)이고 반쪽 크기가 (w, h)인 글자 하나 */
     const letter = ({ p, right, color: ink }: Writing, spot: Spot, x: number, z: number, w: number, h: number) => {
       const [rx, ry] = [Math.cos(right), Math.sin(right)];
-      const base = position.length / 3;
-      for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
-        position.push(p[0] + rx * (x + w * i), p[1] + ry * (x + w * i), p[2] + z + h * j);
-        normal.push(ry, -rx, 0);
-        color.push(ink[0], ink[1], ink[2]);
-      }
-      uv.push(spot.u0, spot.v0, spot.u1, spot.v0, spot.u1, spot.v1, spot.u0, spot.v1);
-      index.push(base, base + 1, base + 2, base, base + 2, base + 3);
+      const paint = pack(ink);
+      CORNERS.forEach(([i, j], k) => {
+        const v = n * 4 + k;
+        position.set([p[0] + rx * (x + w * i), p[1] + ry * (x + w * i), p[2] + z + h * j], v * 3);
+        normal.set([ry * 127, -rx * 127, 0, 0], v * 4);
+        uv.set([(i < 0 ? spot.u0 : spot.u1) * 65535, (j < 0 ? spot.v0 : spot.v1) * 65535], v * 2);
+        color.set(paint, v * 4);
+      });
+      index.set([0, 1, 2, 0, 2, 3].map((k) => n * 4 + k), n * 6);
+      n++;
     };
-    for (const writing of writings) {
-      const { text, size, width } = writing;
-      const spots = [...text].map((c) => this.spots.get(c) ?? null);
-      const [cw, ch] = [(CELL_W / PX) * 0.5, (CELL_H / PX) * 0.5];
+    const [cw, ch] = [(CELL_W / PX) * 0.5, (CELL_H / PX) * 0.5];
+    writings.forEach((writing, i) => {
+      const { size, width } = writing;
+      const spots = lines[i];
       if (writing.down) {
         const step = size * DOWN_STEP;
-        spots.forEach((spot, i) => spot && letter(writing, spot, 0, ((spots.length - 1) / 2 - i) * step, cw * size, ch * size));
-        continue;
+        spots.forEach((spot, k) => spot && letter(writing, spot, 0, ((spots.length - 1) / 2 - k) * step, cw * size, ch * size));
+        return;
       }
       const total = spots.reduce((sum, s) => sum + (s?.advance ?? SPACE), 0) * size;
       // 자리가 좁으면 폭을 먼저 줄이고, 높이는 조금 덜 줄인다.
@@ -100,13 +123,13 @@ export class Letters {
         if (spot) letter(writing, spot, at + step / 2, 0, cw * size * k, ch * size * tall);
         at += step;
       }
-    }
+    });
     const geometry = new BufferGeometry();
-    geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
-    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
-    geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
-    geometry.setAttribute('color', new BufferAttribute(new Float32Array(color), 3));
-    geometry.setIndex(index);
+    geometry.setAttribute('position', once(new BufferAttribute(position, 3)));
+    geometry.setAttribute('normal', once(new BufferAttribute(normal, 4, true)));
+    geometry.setAttribute('uv', once(new BufferAttribute(uv, 2, true)));
+    geometry.setAttribute('color', once(new BufferAttribute(color, 4, true)));
+    geometry.setIndex(once(new BufferAttribute(index, 1)));
     geometry.computeBoundingSphere();
     return geometry;
   }

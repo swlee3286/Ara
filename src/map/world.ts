@@ -31,7 +31,9 @@ import { paintTextures } from './textures';
 import type { Writing } from './writing';
 
 /** 종류마다 그리는 거리(m) */
-const RANGE = { cells: 1750, hills: 4200, small: 340, stains: 260, near: 260, far: 800 };
+const RANGE = { cells: 1750, hills: 4200, small: 340, boards: 700, stains: 260, fine: 90, near: 260, far: 800 };
+/** 이보다 작은 글자(m)는 아주 가까울 때만 그린다. */
+const FINE = 0.24;
 /** 거울에는 이보다 먼 구역을 그리지 않는다. */
 const MIRROR_RANGE = 620;
 /** 그림자를 만드는 자리의 가운데를 차보다 이만큼 앞에 두고, 이만큼 옮겨 가면 새로 만든다. */
@@ -134,7 +136,7 @@ export class World {
 
     const solid = wallSkin(light, textures);
     const back = casterSkin();
-    for (const [cells, range] of [[shapes.cells, RANGE.cells], [shapes.hills, RANGE.hills], [shapes.small, RANGE.small]] as const) {
+    for (const [cells, range] of [[shapes.cells, RANGE.cells], [shapes.hills, RANGE.hills], [shapes.small, RANGE.small], [shapes.boards, RANGE.boards]] as const) {
       this.addCells(cells, solid, range, ORDER.solid, (geometry) => shadow.add(new Mesh(geometry, back)));
     }
     this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
@@ -214,10 +216,10 @@ export class World {
   }
 
   private addWritings(writings: Writing[], letters: Letters, ink: Material): void {
-    const cells = new Cells<Record<'near' | 'far', Writing[]>>(() => ({ near: [], far: [] }));
-    for (const w of writings) cells.at(w.p[0], w.p[1])[w.far ? 'far' : 'near'].push(w);
+    const cells = new Cells<Record<'fine' | 'near' | 'far', Writing[]>>(() => ({ fine: [], near: [], far: [] }));
+    for (const w of writings) cells.at(w.p[0], w.p[1])[w.far ? 'far' : w.size < FINE ? 'fine' : 'near'].push(w);
     for (const { x, y, value } of cells.map.values()) {
-      for (const kind of ['near', 'far'] as const) {
+      for (const kind of ['fine', 'near', 'far'] as const) {
         if (value[kind].length) this.add(new Mesh(letters.build(value[kind]), ink), x, y, RANGE[kind], ORDER.text);
       }
     }

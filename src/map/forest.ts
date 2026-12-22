@@ -28,6 +28,7 @@ import {
 } from 'three';
 import { CELL, type Cells } from './cells';
 import { daylit, glsl, REACH, SHADOWS, SUN, sunDirection, type Light } from './light';
+import { PAINT } from './mesh';
 import { lampShape } from './models';
 import type { Plant, PlantKind, Plants } from './plants';
 import { plainSkin } from './skin';
@@ -73,6 +74,7 @@ class Stand {
     const geometry = new InstancedBufferGeometry();
     for (const [name, attribute] of Object.entries(shape.attributes)) geometry.setAttribute(name, attribute);
     geometry.setIndex(shape.getIndex());
+    geometry.boundingSphere = shape.boundingSphere;
     const list = (size: number) => new InstancedBufferAttribute(new Float32Array((room as number) * size), size).setUsage(DynamicDrawUsage);
     [this.place, this.trait] = room instanceof Stand ? [room.place, room.trait] : [list(4), list(3)];
     geometry.setAttribute('place', this.place);
@@ -299,7 +301,7 @@ function pictures(renderer: WebGLRenderer, shapes: BufferGeometry[], leaves: Tex
         void main() {
           vUv = uv;
           vFacing = normal;
-          vPaint = color;
+          vPaint = ${PAINT};
           gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);
         }`,
       fragmentShader: `
