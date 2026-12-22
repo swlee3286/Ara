@@ -1,6 +1,7 @@
 /** map.osm을 게임이 읽는 map.json 내용으로 바꾼다(기획서 3장). */
 import type { Building, Junction, MapData, Pt, Pt3, Road, Span } from '../../src/map/types';
 import type { Review } from '../../src/check/types';
+import { clearRoads } from './clear';
 import { buildGraph, edgeLength, pairDualRoads, type Leg } from './graph';
 import { applyHeights } from './height';
 import { buildJunctions, type Cluster } from './junctions';
@@ -142,6 +143,8 @@ export function convert(xml: string, overrides: Overrides): { map: MapData; revi
     }),
   );
 
+  clearRoads(scenery.buildings, roads, list);
+
   const map: MapData = {
     version: 1,
     attribution: '© OpenStreetMap contributors',
@@ -169,6 +172,7 @@ export function convert(xml: string, overrides: Overrides): { map: MapData; revi
     })),
     lines: scenery.lines.map((l) => ({ ...l, pts: roundPts(l.pts, dm) })),
     labels: scenery.labels.map((l) => ({ ...l, p: l.p.map(dm) as Pt })),
+    places: scenery.places.map((l) => ({ ...l, p: l.p.map(dm) as Pt })),
   };
   markCourse(map);
   return { map, review: makeReview({ osm, position, graph, junctions, scenery, overpasses, roadId, map }) };

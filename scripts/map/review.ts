@@ -1,7 +1,7 @@
 /** 실제와 다를 수 있는 곳과 추정한 값을 모아 확인 화면에 넘긴다. */
-import { TURN_NAMES, compass } from '../../src/check/style';
+import { TURN_NAMES } from '../../src/check/style';
 import type { Check, CheckKind, Estimate, Review } from '../../src/check/types';
-import { along, dist, lengthOf, nearest } from '../../src/map/geom';
+import { along, compass, dist, lengthOf, nearest } from '../../src/map/geom';
 import type { MapData, Pt, Source } from '../../src/map/types';
 import { edgeLength, farNode, outward, walk, type Edge, type Graph, type Leg, type Node } from './graph';
 import type { Overpass } from './height';

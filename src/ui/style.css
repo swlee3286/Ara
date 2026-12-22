@@ -1,0 +1,423 @@
+:root {
+  color-scheme: dark;
+  --ink: #f3f6f9;
+  --muted: #a9b4c0;
+  --panel: rgba(18, 24, 32, 0.86);
+  --line: rgba(255, 255, 255, 0.16);
+  --accent: #2f7fe0;
+  font-family: 'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'NanumGothic', system-ui, sans-serif;
+  color: var(--ink);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: #c9dcea;
+  user-select: none;
+}
+
+#view {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+h1,
+p,
+ul,
+ol,
+dl,
+dd {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+button,
+input {
+  font: inherit;
+  color: inherit;
+}
+
+button {
+  padding: 11px 18px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.08);
+  font-weight: 700;
+  cursor: pointer;
+}
+
+button:hover {
+  background: rgba(255, 255, 255, 0.16);
+}
+
+button:disabled {
+  opacity: 0.4;
+  cursor: default;
+}
+
+button.main {
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+}
+
+button.main:hover {
+  background: #4a93ec;
+}
+
+button:focus-visible,
+input:focus-visible {
+  outline: 3px solid #9cc9ff;
+  outline-offset: 2px;
+}
+
+kbd {
+  display: inline-block;
+  min-width: 26px;
+  padding: 2px 7px 3px;
+  border-radius: 5px;
+  background: #eef2f6;
+  color: #1b232c;
+  font: inherit;
+  font-size: 14px;
+  font-weight: 700;
+  text-align: center;
+}
+
+kbd + kbd {
+  margin-left: 4px;
+}
+
+#loading {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: #23303d;
+  font-size: 20px;
+  font-weight: 700;
+  text-align: center;
+}
+
+#credit {
+  position: fixed;
+  right: 8px;
+  bottom: 5px;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.72);
+  text-shadow: 0 0 3px #000;
+  pointer-events: none;
+}
+
+/* 운전 중에 겹쳐 보이는 글자 */
+
+#hud {
+  position: fixed;
+  inset: 0;
+  pointer-events: none;
+}
+
+#road {
+  position: absolute;
+  top: 14px;
+  left: 50%;
+  padding: 5px 20px 7px;
+  border: 2px solid #fff;
+  border-radius: 7px;
+  background: #1c5fae;
+  font-size: 21px;
+  font-weight: 700;
+  white-space: nowrap;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+#road.on {
+  opacity: 1;
+}
+
+#ready {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  padding: 12px 16px;
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 15px;
+  opacity: 0;
+  transition: opacity 0.4s;
+}
+
+#ready.on {
+  opacity: 1;
+}
+
+#ready li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 4px 0;
+  color: var(--muted);
+}
+
+#ready .keys {
+  display: inline-block;
+  min-width: 66px;
+}
+
+#ready li.now {
+  color: #ffe08a;
+  font-weight: 700;
+}
+
+#ready li.done {
+  opacity: 0.45;
+  text-decoration: line-through;
+}
+
+#toast {
+  position: absolute;
+  top: 52%;
+  left: 50%;
+  max-width: 90vw;
+  padding: 10px 20px 12px;
+  border-radius: 10px;
+  background: var(--panel);
+  font-size: 18px;
+  font-weight: 700;
+  text-align: center;
+  transform: translate(-50%, -50%);
+  opacity: 0;
+  transition: opacity 0.2s;
+}
+
+#toast.on {
+  opacity: 1;
+}
+
+/* 처음 화면과 일시정지 */
+
+#menu {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(10, 15, 21, 0.45);
+}
+
+.card {
+  width: min(640px, 100%);
+  padding: 26px 30px 24px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.card h1 {
+  font-size: 28px;
+}
+
+.card .place {
+  margin-top: 6px;
+  color: var(--muted);
+}
+
+.card .place b {
+  color: var(--ink);
+}
+
+.card .note {
+  margin-top: 10px;
+  color: #ffe08a;
+}
+
+.buttons {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  margin: 20px 0 22px;
+}
+
+.card dl {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 9px 24px;
+  padding-top: 18px;
+  border-top: 1px solid var(--line);
+  font-size: 14px;
+}
+
+.card dl div {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+}
+
+.card dt {
+  min-width: 132px;
+  white-space: nowrap;
+}
+
+/* 출발 지점 고르기 */
+
+#picker {
+  position: fixed;
+  inset: 0;
+  background: #dcdfd8;
+}
+
+.plan,
+.plan canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  touch-action: none;
+}
+
+.plan {
+  overflow: hidden;
+}
+
+.plan canvas {
+  cursor: pointer;
+}
+
+#picker header {
+  position: absolute;
+  top: 14px;
+  left: 14px;
+  width: min(360px, calc(100vw - 28px));
+  padding: 16px 18px;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+#picker h1 {
+  font-size: 20px;
+}
+
+#picker header p {
+  margin: 4px 0 12px;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.search input {
+  width: 100%;
+  padding: 10px 12px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.1);
+  user-select: text;
+}
+
+.results button {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  width: 100%;
+  padding: 8px 12px;
+  border: 0;
+  border-radius: 6px;
+  background: none;
+  font-weight: 400;
+  text-align: left;
+}
+
+.results button:hover,
+.results button:focus-visible {
+  background: rgba(255, 255, 255, 0.14);
+}
+
+.results small,
+.results .none {
+  color: var(--muted);
+}
+
+.results .none {
+  padding: 8px 12px;
+}
+
+.zoom {
+  position: absolute;
+  right: 14px;
+  bottom: 34px;
+  display: grid;
+  gap: 6px;
+}
+
+.zoom button,
+.back {
+  padding: 9px 13px;
+  background: var(--panel);
+}
+
+.back {
+  position: absolute;
+  top: 14px;
+  right: 14px;
+}
+
+.chosen {
+  position: absolute;
+  bottom: 22px;
+  left: 50%;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  width: max-content;
+  max-width: calc(100vw - 28px);
+  padding: 13px 16px;
+  border-radius: 12px;
+  background: var(--panel);
+  transform: translateX(-50%);
+}
+
+.chosen p {
+  padding: 0 6px;
+}
+
+.marker {
+  position: absolute;
+  top: -13px;
+  left: -15px;
+  width: 30px;
+  height: 26px;
+  background: #e0245e;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
+  filter: none;
+  pointer-events: none;
+}
+
+.marker.here {
+  background: #1c5fae;
+}
+
+@media (max-width: 640px) {
+  .card dl {
+    grid-template-columns: 1fr;
+  }
+
+  .zoom {
+    bottom: 130px;
+  }
+}

@@ -2,12 +2,14 @@
 import mapText from '../../map.json?raw';
 import reviewText from '../../map-review.json?raw';
 import { distToPolygon, nearest } from '../map/geom';
+import { widthOf } from '../map/marks';
+import { MapPainter, type Selection } from '../map/plan';
+import { GUESS_STEPS, LANE_STEPS, SPEED_STEPS, type Mode } from '../map/plan-style';
 import type { MapData, Pt } from '../map/types';
-import { MapPainter, widthOf, type Selection } from './draw';
+import { View } from '../map/view';
 import { Panel } from './panel';
-import { GUESS_STEPS, LANE_STEPS, MODES, SPEED_STEPS, type Mode } from './style';
+import { MODES } from './style';
 import type { Review } from './types';
-import { View } from './view';
 
 const map = JSON.parse(mapText) as MapData;
 const review = JSON.parse(reviewText) as Review;

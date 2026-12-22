@@ -221,3 +221,8 @@ export function bezier(a: Pt3, ctrl: readonly number[], b: Pt3, steps: number): 
   }
   return out;
 }
+
+const COMPASS = ['동', '북동', '북', '북서', '서', '남서', '남', '남동'];
+
+/** 방향 이름. 예: 북동쪽 */
+export const compass = (angle: number): string => `${COMPASS[(Math.round(angle / (Math.PI / 4)) + 8) % 8]}쪽`;

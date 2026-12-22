@@ -8,6 +8,8 @@ import type {
   BuildingKind,
   BusStop,
   Label,
+  Place,
+  PlaceKind,
   Pt,
 } from '../../src/map/types';
 import type { BackgroundRoad } from './height';
@@ -31,6 +33,7 @@ export interface Scenery {
   service: BackgroundRoad[];
   busStops: BusStop[];
   labels: Label[];
+  places: Place[];
   schools: School[];
 }
 
@@ -168,11 +171,12 @@ function areaKind(tags: Tags): AreaKind | null {
   if (/^(school|kindergarten|university)$/.test(amenity ?? '')) return 'school';
   if (landuse === 'cemetery' || landuse === 'grass' || leisure === 'golf_course') return 'grass';
   if (landuse === 'construction' || landuse === 'brownfield') return 'site';
+  if (landuse === 'residential' && tags.name) return 'apartment';
   if (amenity === 'parking' && !tags.building) return 'parking';
   return null;
 }
 /** 겹칠 때 아래에 그릴 것부터 */
-const AREA_ORDER: AreaKind[] = ['site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
+const AREA_ORDER: AreaKind[] = ['apartment', 'site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
 
 /** building=yes처럼 종류가 없는 건물은 다른 표시와 땅의 쓰임새로 짐작한다. */
 function buildingKind(tags: Tags, center: Pt, shapes: Shape[]): BuildingKind {
@@ -194,6 +198,7 @@ function readBuilding(shape: Shape, shapes: Shape[]): Building {
   const height = parseFloat(tags.height);
   const floors = parseFloat(tags['building:levels']);
   const known = height > 0 || floors > 0;
+  const year = parseInt(tags.start_date, 10);
   const levels = floors > 0 ? Math.round(floors) : height > 0 ? Math.max(1, Math.round(height / LEVEL_HEIGHT)) : LEVELS[kind];
   return {
     kind,
@@ -201,6 +206,7 @@ function readBuilding(shape: Shape, shapes: Shape[]): Building {
     height: height > 0 ? height : levels * LEVEL_HEIGHT,
     levels,
     levelsSrc: known ? 'osm' : 'rule',
+    ...(year > 1900 ? { year } : {}),
     pts: outer,
     ...(holes.length ? { holes } : {}),
   };
@@ -244,11 +250,44 @@ function readLabels(osm: OsmData, position: Position, shapes: Shape[]): Label[] 
     const name = kind === 'station' ? `${tags.name.replace(/역$/, '')}역` : tags.name;
     // 같은 곳이 점과 면으로 두 번 표시되어 있으면 하나만 쓴다.
     const twin = labels.find((l) => l.kind === kind && dist(l.p, p) < 200 && (l.name.includes(name) || name.includes(l.name)));
-    if (!twin) labels.push({ kind, name, p });
+    if (twin) return;
+    const ele = kind === 'peak' ? parseFloat(tags.ele) : NaN;
+    labels.push({ kind, name, p, ...(ele > 0 ? { ele } : {}) });
   };
   for (const { tags, outer } of shapes) add(tags, centroid(outer));
   for (const { id, tags } of osm.nodes.values()) if (tags.name) add(tags, position(id));
   return labels;
+}
+
+function placeKind({ amenity = '', shop, office, healthcare, tourism }: Tags): PlaceKind | null {
+  if (/^(cafe|restaurant|fast_food|ice_cream)$/.test(amenity) || shop === 'bakery') return 'food';
+  if (healthcare || /^(hospital|clinic|doctors|dentist|pharmacy|veterinary)/.test(amenity)) return 'medical';
+  if (amenity === 'fuel') return 'fuel';
+  if (PUBLIC.test(amenity) || /^(cinema|kindergarten)$/.test(amenity) || tourism === 'museum') return 'public';
+  if (shop && shop !== 'vacant' && shop !== 'copyshop') return 'store';
+  if (office || shop || amenity === 'bank') return 'office';
+  return null;
+}
+
+/** 간판으로 보여 줄 가게, 병원, 관공서와 지하철 출입구. 건물이 아니라 점으로 표시된 것만 읽는다. */
+function readPlaces(osm: OsmData, position: Position, stations: Label[]): Place[] {
+  const places: Place[] = [];
+  for (const { id, tags } of osm.nodes.values()) {
+    if (tags.railway === 'subway_entrance') {
+      const p = position(id);
+      const station = stations.reduce<Label | null>((a, b) => (a && dist(a.p, p) < dist(b.p, p) ? a : b), null);
+      if (station) places.push({ kind: 'subway', name: `${station.name}${tags.ref ? ` ${tags.ref}번 출구` : ''}`, p });
+      continue;
+    }
+    const kind = tags.name ? placeKind(tags) : null;
+    if (!kind) continue;
+    // 괄호 안에 붙은 영어 이름이나 층 번호는 빼고, 한 점에 두 곳이 적혀 있으면 나눈다.
+    for (const part of tags.name.split(';')) {
+      const name = part.replace(/\s*\(.*\)\s*$/, '').trim();
+      if (name && !/병설유치원$/.test(name)) places.push({ kind, name, p: position(id) });
+    }
+  }
+  return places;
 }
 
 export function readScenery(osm: OsmData, position: Position, halfX: number, halfY: number): Scenery {
@@ -266,7 +305,7 @@ export function readScenery(osm: OsmData, position: Position, halfX: number, hal
     const pts = clipPolygon(outer, halfX, halfY);
     if (pts.length < 3) continue;
     const cut = holes.map((h) => clipPolygon(h, halfX, halfY)).filter((h) => h.length > 2);
-    areas.push({ kind, pts, ...(cut.length ? { holes: cut } : {}) });
+    areas.push({ kind, ...(tags.name ? { name: tags.name } : {}), pts, ...(cut.length ? { holes: cut } : {}) });
   }
   const size = new Map(areas.map((a) => [a, Math.abs(signedArea(a.pts))]));
   areas.sort((a, b) => AREA_ORDER.indexOf(a.kind) - AREA_ORDER.indexOf(b.kind) || size.get(b)! - size.get(a)!);
@@ -288,13 +327,15 @@ export function readScenery(osm: OsmData, position: Position, halfX: number, hal
     if (tags.highway === 'bus_stop' && inside(position(id))) busStops.push({ name: tags.name ?? '', p: position(id) });
   }
 
+  const labels = readLabels(osm, position, shapes).filter((l) => inside(l.p));
   return {
     buildings,
     areas,
     lines,
     service,
     busStops,
-    labels: readLabels(osm, position, shapes).filter((l) => inside(l.p)),
+    labels,
+    places: readPlaces(osm, position, labels.filter((l) => l.kind === 'station')).filter((l) => inside(l.p)),
     schools: readSchools(osm, position, shapes),
   };
 }

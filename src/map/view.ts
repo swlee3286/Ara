@@ -1,5 +1,5 @@
 /** 지도 위 시점과 손가락, 마우스 조작 */
-import type { Pt } from '../map/types';
+import type { Pt } from './types';
 
 export interface Camera {
   /** 화면 가운데에 있는 지도 좌표 */

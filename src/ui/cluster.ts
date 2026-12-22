@@ -1,0 +1,124 @@
+/** 계기판. 속도, 기어, 방향지시등, 경고등을 그림판에 그려 운전석 화면에 붙인다. */
+import { CanvasTexture, LinearFilter, SRGBColorSpace } from 'three';
+import type { Gear, Side } from '../car/car';
+
+const W = 768;
+const H = 256;
+const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'NanumGothic', sans-serif";
+const GEARS: Gear[] = ['P', 'R', 'N', 'D'];
+
+export interface Dials {
+  /** 시속(km) */
+  speed: number;
+  gear: Gear;
+  engine: boolean;
+  belt: boolean;
+  parking: boolean;
+  /** 깜빡이는 순간에 켜져 있는 방향지시등 */
+  lit: Side | null;
+}
+
+const COLORS = { back: '#0c1016', line: '#2a333e', ink: '#f4f7fa', dim: '#7c8894', faint: '#39434e', green: '#37e07a', red: '#ff5a4d', blue: '#58b7ff' };
+
+export class Cluster {
+  readonly texture: CanvasTexture;
+  private readonly ctx: CanvasRenderingContext2D;
+  private last = '';
+
+  constructor() {
+    const canvas = document.createElement('canvas');
+    canvas.width = W;
+    canvas.height = H;
+    this.ctx = canvas.getContext('2d')!;
+    this.texture = new CanvasTexture(canvas);
+    this.texture.colorSpace = SRGBColorSpace;
+    this.texture.minFilter = LinearFilter;
+    this.texture.generateMipmaps = false;
+  }
+
+  /** 바뀐 것이 있을 때만 다시 그린다. */
+  show(dials: Dials): void {
+    const shown = { ...dials, speed: Math.round(Math.abs(dials.speed)) };
+    const key = JSON.stringify(shown);
+    if (key === this.last) return;
+    this.last = key;
+    this.paint(shown);
+    this.texture.needsUpdate = true;
+  }
+
+  private paint({ speed, gear, engine, belt, parking, lit }: Dials): void {
+    const { ctx } = this;
+    ctx.fillStyle = COLORS.back;
+    ctx.fillRect(0, 0, W, H);
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+
+    // 가운데: 둥근 속도 눈금과 숫자
+    const [cx, cy, r] = [W / 2, H * 0.62, 124];
+    const angle = (kmh: number) => Math.PI * (0.86 + (1.28 * Math.min(kmh, 120)) / 120);
+    ctx.lineCap = 'round';
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = COLORS.faint;
+    ctx.beginPath();
+    ctx.arc(cx, cy, r, angle(0), angle(120));
+    ctx.stroke();
+    if (engine && speed > 0) {
+      ctx.strokeStyle = COLORS.blue;
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, angle(0), angle(speed));
+      ctx.stroke();
+    }
+    ctx.fillStyle = engine ? COLORS.ink : COLORS.dim;
+    ctx.font = `700 118px ${FONT}`;
+    ctx.fillText(String(speed), cx, cy - 4);
+    ctx.fillStyle = COLORS.dim;
+    ctx.font = `700 30px ${FONT}`;
+    ctx.fillText('km/h', cx, cy + 72);
+
+    // 왼쪽: 기어
+    GEARS.forEach((g, i) => {
+      const x = 48 + i * 50;
+      const on = g === gear;
+      if (on) {
+        ctx.fillStyle = engine ? COLORS.blue : COLORS.faint;
+        ctx.beginPath();
+        ctx.roundRect(x - 25, 122, 50, 76, 10);
+        ctx.fill();
+      }
+      ctx.fillStyle = on ? (engine ? '#06121d' : COLORS.ink) : COLORS.dim;
+      ctx.font = `700 ${on ? 56 : 42}px ${FONT}`;
+      ctx.fillText(g, x, 162);
+    });
+
+    this.arrow(214, 56, -1, lit === 'left');
+    this.arrow(W - 214, 56, 1, lit === 'right');
+
+    // 오른쪽: 경고등
+    const lamps: [string, boolean][] = [['안전벨트', !belt], ['주차 브레이크', parking], ['시동 꺼짐', !engine]];
+    ctx.font = `700 27px ${FONT}`;
+    lamps.forEach(([text, on], i) => {
+      const y = 112 + i * 50;
+      ctx.fillStyle = on ? COLORS.red : COLORS.line;
+      ctx.beginPath();
+      ctx.roundRect(W - 212, y - 21, 196, 42, 9);
+      ctx.fill();
+      ctx.fillStyle = on ? '#ffffff' : '#4a5663';
+      ctx.fillText(text, W - 114, y + 1);
+    });
+  }
+
+  private arrow(x: number, y: number, way: 1 | -1, on: boolean): void {
+    const { ctx } = this;
+    ctx.fillStyle = on ? COLORS.green : COLORS.line;
+    ctx.beginPath();
+    ctx.moveTo(x + way * 44, y);
+    ctx.lineTo(x, y - 36);
+    ctx.lineTo(x, y - 15);
+    ctx.lineTo(x - way * 40, y - 15);
+    ctx.lineTo(x - way * 40, y + 15);
+    ctx.lineTo(x, y + 15);
+    ctx.lineTo(x, y + 36);
+    ctx.closePath();
+    ctx.fill();
+  }
+}

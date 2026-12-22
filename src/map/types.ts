@@ -154,14 +154,18 @@ export interface Building {
   height: number;
   levels: number;
   levelsSrc: Source;
+  /** 지어진 해. 지도에 적혀 있을 때만 있다. */
+  year?: number;
   pts: Pt[];
   holes?: Pt[][];
 }
 
-export type AreaKind = 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'parking';
+/** apartment는 아파트 단지, site는 공사장 */
+export type AreaKind = 'apartment' | 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'parking';
 
 export interface Area {
   kind: AreaKind;
+  name?: string;
   pts: Pt[];
   holes?: Pt[][];
 }
@@ -175,6 +179,17 @@ export interface BackgroundLine {
 
 export interface Label {
   kind: 'station' | 'school' | 'apartment' | 'public' | 'park' | 'peak';
+  name: string;
+  p: Pt;
+  /** 산꼭대기의 해발 높이(m). 지도에 적혀 있을 때만 있다. */
+  ele?: number;
+}
+
+export type PlaceKind = 'subway' | 'food' | 'store' | 'medical' | 'office' | 'fuel' | 'public';
+
+/** 간판으로 보여 줄 가게나 지하철 출입구 */
+export interface Place {
+  kind: PlaceKind;
   name: string;
   p: Pt;
 }
@@ -195,4 +210,5 @@ export interface MapData {
   areas: Area[];
   lines: BackgroundLine[];
   labels: Label[];
+  places: Place[];
 }

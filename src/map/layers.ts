@@ -1,0 +1,43 @@
+/** 벽과 땅에 붙이는 무늬 목록. 값은 무늬 하나가 덮는 크기(가로 m, 세로 m)이다. */
+export const LAYERS = {
+  plain: [1, 1],
+  grass: [14, 14],
+  soil: [12, 12],
+  paving: [3, 3],
+  asphalt: [7, 7],
+  water: [18, 18],
+  canopy: [26, 26],
+  concrete: [6, 6],
+  stone: [5, 5],
+  blank: [6, 6],
+  newFront: [9, 6],
+  newBack: [9, 6],
+  newBase: [9, 3],
+  oldFront: [9, 6],
+  oldBack: [9, 6],
+  oldBase: [9, 3],
+  shopBase1: [12, 3],
+  shopBase2: [12, 3],
+  shopBase3: [12, 3],
+  shopFront1: [12, 6],
+  shopFront2: [12, 6],
+  shopFront3: [12, 6],
+  shopBack: [9, 6],
+  glass: [9, 6],
+  brick: [6, 3],
+  villa: [7, 3],
+  villaBase: [7, 3],
+  metal: [12, 6],
+  metalBase: [12, 6],
+  school: [9, 3],
+  public: [9, 6],
+  other: [8, 3],
+  roof: [9, 9],
+  sheet: [4, 4],
+} as const satisfies Record<string, readonly [number, number]>;
+
+export type Layer = keyof typeof LAYERS;
+export const LAYER_NAMES = Object.keys(LAYERS) as Layer[];
+
+const INDEX = new Map(LAYER_NAMES.map((name, i) => [name, i]));
+export const layerIndex = (layer: Layer): number => INDEX.get(layer)!;

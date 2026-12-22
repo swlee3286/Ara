@@ -1,7 +1,9 @@
 /** 옆 패널(휴대폰에서는 아래쪽): 확인할 곳, 추정한 도로, 보는 법, 누른 곳 설명 */
+import { compass } from '../map/geom';
+import { totalLanes, type Selection } from '../map/plan';
+import { COLORS } from '../map/plan-style';
 import type { Junction, MapData, Road, Source } from '../map/types';
-import { totalLanes, type Selection } from './draw';
-import { CHECK_GROUPS, COLORS, ROAD_CLASSES, SOURCE_NAMES, TURN_NAMES, compass } from './style';
+import { CHECK_GROUPS, ROAD_CLASSES, SOURCE_NAMES, TURN_NAMES } from './style';
 import type { BlockedTurn, Check, CheckKind, Estimate, Review } from './types';
 
 export interface PanelActions {

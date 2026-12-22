@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="ko">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>우리 동네 도로주행</title>
+    <link rel="stylesheet" href="/src/ui/style.css" />
+  </head>
+  <body>
+    <canvas id="view" aria-label="운전석에서 본 동네"></canvas>
+    <div id="hud" hidden>
+      <div id="road"></div>
+      <ol id="ready"></ol>
+      <p id="toast" role="status"></p>
+    </div>
+    <section id="menu" hidden></section>
+    <section id="picker" hidden></section>
+    <div id="loading" role="status">동네를 만들고 있어요…</div>
+    <small id="credit"></small>
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>

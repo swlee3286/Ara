@@ -1,6 +1,7 @@
 /** 위에서 본 지도 그리기 */
-import { along, bezier, centroid, dist, offset, slice } from '../map/geom';
-import type { AreaKind, BuildingKind, MapData, Pt, Road, TurnKind } from '../map/types';
+import { along, bezier, centroid, dist, offset, slice } from './geom';
+import { centerOf, paintLines, widthOf } from './marks';
+import type { AreaKind, BuildingKind, MapData, Pt, Road, TurnKind } from './types';
 import {
   AREA_COLORS,
   BUILDING_COLORS,
@@ -13,8 +14,7 @@ import {
   doubt,
   type Mode,
   type Step,
-} from './style';
-import type { Check } from './types';
+} from './plan-style';
 import type { View } from './view';
 
 export interface Selection {
@@ -25,8 +25,6 @@ export interface Selection {
 /** 왕복 차로 수. 방향별로 나뉜 도로는 반대쪽 차도까지 합친다. */
 export const totalLanes = ({ shared, dual, lanes }: Road): number =>
   shared ? 1 : dual ? lanes[0] * 2 : lanes[0] + lanes[1];
-export const widthOf = ({ shared, lanes }: Road, laneWidth: number): number =>
-  (shared ? 1 : lanes[0] + lanes[1]) * laneWidth;
 
 /** 제한속도가 같은 토막. 어린이보호구역 안은 30으로 친다. */
 function speedParts({ spans, zones }: Road): { from: number; to: number; speed: number; guess: boolean }[] {
@@ -90,7 +88,8 @@ export class MapPainter {
   constructor(
     canvas: HTMLCanvasElement,
     private readonly map: MapData,
-    private readonly checks: Check[],
+    /** 번호를 붙여 보여 줄 곳 */
+    private readonly checks: readonly { p: Pt }[] = [],
   ) {
     this.ctx = canvas.getContext('2d')!;
     for (const { kind, pts, holes } of map.areas) {
@@ -123,42 +122,11 @@ export class MapPainter {
       const cls = CLASS_ORDER[Math.max(...classes)];
       trace(this.group(this.polygons, cls), j.polygon, true);
     }
-    // 차선은 교차로 쪽 정지선이나 횡단보도 앞까지만 그린다.
-    const paint = roads.map(({ trim, length }): [number, number] => [trim[0], length - trim[1]]);
-    const cut = (id: number, junction: number, s: number, margin: number) => {
-      if (junction < 0) return;
-      const { from, to, length } = roads[id];
-      const range = paint[id];
-      if (from === to ? s < length / 2 : from === junction) range[0] = Math.max(range[0], s + margin);
-      else range[1] = Math.min(range[1], s - margin);
-    };
-    // 옆길이 붙거나 갈라질 뿐인 곳에서는 본길 차선이 끊기지 않는다.
-    for (const { junction, kind, from, to } of turns) {
-      if (kind !== 'straight' || junctions[junction].kind !== 'merge') continue;
-      const [a, b] = [roads[lanes[from].road], roads[lanes[to].road]];
-      if (widthOf(a, laneWidth) !== widthOf(b, laneWidth)) continue;
-      for (const [road, atEnd] of [[a, lanes[from].dir === 1], [b, lanes[to].dir === -1]] as const) {
-        paint[road.id][atEnd ? 1 : 0] = atEnd ? road.length : 0;
-      }
+    for (const { road, kind, from, to, side } of paintLines(this.map)) {
+      trace(kind === 'center' ? this.center : this.dashes, offset(slice(roads[road].pts, from, to), side));
     }
-    for (const c of crosswalks) cut(c.road, c.junction, c.s, c.width / 2 + 0.6);
-    for (const l of stopLines) cut(l.road, l.junction, l.s, 0);
     for (const road of roads) {
-      const [s0, s1] = paint[road.id];
-      const base = slice(road.pts, s0, Math.max(s0 + 0.1, s1));
-      const [f, b] = road.lanes;
       const half = widthOf(road, laneWidth) / 2;
-      const line = (d: number, path: Path2D) => trace(path, offset(base, d));
-      if (f && b && !road.shared) {
-        const c = ((b - f) / 2) * laneWidth;
-        if (f + b > 2) {
-          line(c - 0.2, this.center);
-          line(c + 0.2, this.center);
-        } else line(c, this.center);
-      } else if (road.dual) line(-half + 0.25, this.center);
-      if (!road.shared) {
-        for (let i = 1; i < f + b; i++) if (!(f && b) || i !== b) line(-half + i * laneWidth, this.dashes);
-      }
       for (const span of road.spans) {
         if (span.structure === 'tunnel') trace(this.tunnels, slice(road.pts, span.from, span.to));
       }
@@ -180,7 +148,7 @@ export class MapPainter {
     for (const { road: id, dir, s } of stopLines) {
       const road = roads[id];
       const half = widthOf(road, laneWidth) / 2;
-      const c = road.shared ? 0 : ((road.lanes[1] - road.lanes[0]) / 2) * laneWidth;
+      const c = centerOf(road, laneWidth);
       this.stops.addPath(dir === 1 ? across(road, s, c + 0.3, half - 0.2) : across(road, s, c - 0.3, -half + 0.2));
     }
     for (const { road: id, s, width } of crosswalks) {
