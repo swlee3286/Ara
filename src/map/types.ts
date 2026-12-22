@@ -138,6 +138,7 @@ export interface BusStop {
   p: Pt;
 }
 
+/** frame은 짓고 있어서 뼈대만 선 건물 */
 export type BuildingKind =
   | 'apartment'
   | 'shop'
@@ -145,6 +146,7 @@ export type BuildingKind =
   | 'factory'
   | 'school'
   | 'public'
+  | 'frame'
   | 'other';
 
 export interface Building {
@@ -160,8 +162,8 @@ export interface Building {
   holes?: Pt[][];
 }
 
-/** apartment는 아파트 단지, site는 공사장 */
-export type AreaKind = 'apartment' | 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'parking';
+/** apartment는 아파트 단지, site는 공사장, bare는 아직 아무것도 짓지 않은 흙바닥 */
+export type AreaKind = 'apartment' | 'park' | 'wood' | 'grass' | 'water' | 'school' | 'pitch' | 'site' | 'bare' | 'parking';
 
 export interface Area {
   kind: AreaKind;
@@ -172,8 +174,11 @@ export interface Area {
 
 /** 주행하지 않고 배경으로만 그리는 선 */
 export interface BackgroundLine {
-  kind: 'service' | 'construction' | 'stream';
+  /** service: 단지 안 길이나 골목, construction: 만들고 있는 도로, path: 보행자길 */
+  kind: 'service' | 'construction' | 'stream' | 'path';
   name: string;
+  /** 지도에 적혀 있을 때만 있다(m). */
+  width?: number;
   pts: Pt[];
 }
 

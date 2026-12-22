@@ -14,6 +14,7 @@ import type {
 } from '../../src/map/types';
 import type { BackgroundRoad } from './height';
 import type { OsmData, Tags } from './osm';
+import { EXTRA } from './extras';
 import { LEVELS, LEVEL_HEIGHT, SCHOOL_ZONE } from './rules';
 
 /** 학교나 유치원 하나. 경계가 없으면 점 둘레를 학교 터로 본다. */
@@ -153,6 +154,7 @@ const BUILDING_KINDS: Record<string, BuildingKind> = {
   post_office: 'public',
   stadium: 'public',
   townhall: 'public',
+  construction: 'frame',
 };
 const PUBLIC = /^(townhall|hospital|police|fire_station|post_office|courthouse|library|arts_centre|place_of_worship)$/;
 const isSchool = ({ amenity, building }: Tags): boolean =>
@@ -171,12 +173,13 @@ function areaKind(tags: Tags): AreaKind | null {
   if (/^(school|kindergarten|university)$/.test(amenity ?? '')) return 'school';
   if (landuse === 'cemetery' || landuse === 'grass' || leisure === 'golf_course') return 'grass';
   if (landuse === 'construction' || landuse === 'brownfield') return 'site';
+  if (landuse === 'greenfield') return 'bare';
   if (landuse === 'residential' && tags.name) return 'apartment';
   if (amenity === 'parking' && !tags.building) return 'parking';
   return null;
 }
 /** 겹칠 때 아래에 그릴 것부터 */
-const AREA_ORDER: AreaKind[] = ['apartment', 'site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
+const AREA_ORDER: AreaKind[] = ['apartment', 'bare', 'site', 'wood', 'grass', 'park', 'school', 'parking', 'pitch', 'water'];
 
 /** building=yes처럼 종류가 없는 건물은 다른 표시와 땅의 쓰임새로 짐작한다. */
 function buildingKind(tags: Tags, center: Pt, shapes: Shape[]): BuildingKind {
@@ -205,7 +208,7 @@ function readBuilding(shape: Shape, shapes: Shape[]): Building {
     name: tags.name ?? '',
     height: height > 0 ? height : levels * LEVEL_HEIGHT,
     levels,
-    levelsSrc: known ? 'osm' : 'rule',
+    levelsSrc: !known ? 'rule' : tags.source === EXTRA ? 'override' : 'osm',
     ...(year > 1900 ? { year } : {}),
     pts: outer,
     ...(holes.length ? { holes } : {}),
@@ -290,6 +293,13 @@ function readPlaces(osm: OsmData, position: Position, stations: Label[]): Place[
   return places;
 }
 
+function lineKind({ highway = '', footway = '', waterway }: Tags): BackgroundLine['kind'] | null {
+  if (highway === 'service' || highway === 'construction') return highway;
+  if (waterway) return 'stream';
+  // 찻길 옆 보도와 횡단보도는 도로를 그릴 때 함께 그린다.
+  return /^(footway|path|pedestrian|cycleway|steps)$/.test(highway) && !/^(crossing|sidewalk)$/.test(footway) ? 'path' : null;
+}
+
 export function readScenery(osm: OsmData, position: Position, halfX: number, halfY: number): Scenery {
   const inside = (p: Pt) => Math.abs(p[0]) <= halfX && Math.abs(p[1]) <= halfY;
   const shapes = readShapes(osm, position);
@@ -313,11 +323,11 @@ export function readScenery(osm: OsmData, position: Position, halfX: number, hal
   const lines: BackgroundLine[] = [];
   const service: BackgroundRoad[] = [];
   for (const { refs, tags } of osm.ways.values()) {
-    const kind =
-      tags.highway === 'service' ? 'service' : tags.highway === 'construction' ? 'construction' : tags.waterway ? 'stream' : null;
+    const kind = lineKind(tags);
     if (!kind) continue;
+    const width = parseFloat(tags.width);
     for (const pts of clipLine(refs.map(position), halfX, halfY)) {
-      lines.push({ kind, name: tags.name ?? '', pts });
+      lines.push({ kind, name: tags.name ?? '', ...(width > 0 && kind !== 'stream' ? { width } : {}), pts });
       if (kind === 'service') service.push({ pts, layer: Number(tags.layer ?? 0) || 0 });
     }
   }

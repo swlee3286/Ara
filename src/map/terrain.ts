@@ -148,7 +148,8 @@ export function buildTerrain(map: MapData, roads: RoadIndex): Terrain {
     if (piece.structure !== 'tunnel' || isSunk(piece)) flatten(piece.a, piece.b, piece.half + 9);
   }
   for (const line of map.lines) {
-    if (line.kind === 'construction') continue;
+    // 숲속 오솔길은 산을 깎지 않는다.
+    if (line.kind === 'construction' || line.kind === 'path') continue;
     for (let i = 1; i < line.pts.length; i++) flatten(line.pts[i - 1], line.pts[i], 7);
   }
   for (const stop of map.busStops) flatten(stop.p, stop.p, 10);

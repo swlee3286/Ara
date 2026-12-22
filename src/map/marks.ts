@@ -4,6 +4,12 @@ import type { MapData, Road } from './types';
 export const widthOf = ({ shared, lanes }: Road, laneWidth: number): number =>
   (shared ? 1 : lanes[0] + lanes[1]) * laneWidth;
 
+/** 보도 폭(m) */
+export function sidewalkOf({ cls, link }: Road): number {
+  if (link) return 2.2;
+  return { secondary: 4, tertiary: 3.2, residential: 2, unclassified: 2 }[cls];
+}
+
 /** 도로 가운데 선에서 중앙선까지의 거리(오른쪽 +). 방향별 차로 수가 다르면 가운데가 아니다. */
 export const centerOf = ({ shared, lanes }: Road, laneWidth: number): number =>
   shared ? 0 : ((lanes[1] - lanes[0]) / 2) * laneWidth;

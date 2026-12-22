@@ -96,8 +96,10 @@ export function parseOsm(xml: string): OsmData {
 
 export type Project = (lat: number, lon: number) => [x: number, y: number];
 
-/** 위도와 경도를 지도 가운데 기준 미터 좌표로 바꾸는 함수를 만든다. */
-export function projection(bounds: OsmData['bounds']): { project: Project; halfX: number; halfY: number } {
+export type Locate = (p: readonly [x: number, y: number]) => { lat: number; lon: number };
+
+/** 위도와 경도를 지도 가운데 기준 미터 좌표로 바꾸는 함수(project)와 거꾸로 바꾸는 함수(locate)를 만든다. */
+export function projection(bounds: OsmData['bounds']): { project: Project; locate: Locate; halfX: number; halfY: number } {
   const lat0 = (bounds.minlat + bounds.maxlat) / 2;
   const lon0 = (bounds.minlon + bounds.maxlon) / 2;
   const phi = (lat0 * Math.PI) / 180;
@@ -105,6 +107,7 @@ export function projection(bounds: OsmData['bounds']): { project: Project; halfX
   const perLat = 111132.92 - 559.82 * Math.cos(2 * phi) + 1.175 * Math.cos(4 * phi);
   const perLon = 111412.84 * Math.cos(phi) - 93.5 * Math.cos(3 * phi) + 0.118 * Math.cos(5 * phi);
   const project: Project = (lat, lon) => [(lon - lon0) * perLon, (lat - lat0) * perLat];
+  const locate: Locate = ([x, y]) => ({ lat: lat0 + y / perLat, lon: lon0 + x / perLon });
   const [halfX, halfY] = project(bounds.maxlat, bounds.maxlon);
-  return { project, halfX, halfY };
+  return { project, locate, halfX, halfY };
 }

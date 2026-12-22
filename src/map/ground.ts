@@ -5,7 +5,7 @@
  */
 import { along, dist, slice } from './geom';
 import { SUN } from './light';
-import { paintLines, widthOf } from './marks';
+import { paintLines, sidewalkOf, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
 import type { StreamBed } from './streams';
 import { dashes, disc, outline, runs, strip, type StripStyle } from './strips';
@@ -25,6 +25,7 @@ const SERVICE = rgb('#8b8d8f');
 const AREAS: Record<AreaKind, { color: Rgb; layer: Layer }> = {
   apartment: { color: rgb('#a5b48b'), layer: 'grass' },
   site: { color: rgb('#c0a883'), layer: 'soil' },
+  bare: { color: rgb('#b9a681'), layer: 'soil' },
   wood: { color: rgb('#7f9a66'), layer: 'grass' },
   grass: { color: rgb('#9ab775'), layer: 'grass' },
   park: { color: rgb('#90b26d'), layer: 'grass' },
@@ -33,12 +34,6 @@ const AREAS: Record<AreaKind, { color: Rgb; layer: Layer }> = {
   pitch: { color: rgb('#86b578'), layer: 'grass' },
   water: { color: rgb('#6a9bb5'), layer: 'water' },
 };
-
-/** 보도 폭(m) */
-export function sidewalkOf({ cls, link }: Road): number {
-  if (link) return 2.2;
-  return { secondary: 4, tertiary: 3.2, residential: 2, unclassified: 2 }[cls];
-}
 
 export const isFlat = (a: Pt3, b: Pt3): boolean => Math.abs(a[2]) < 0.02 && Math.abs(b[2]) < 0.02;
 
@@ -75,8 +70,11 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
   for (const { kind, pts } of map.lines) {
     if (kind === 'construction') line(flat(pts), 9, { color: AREAS.site.color, layer: 'soil' });
   }
-  for (const { kind, pts } of map.lines) {
-    if (kind === 'service') line(flat(pts), 4.4, { color: SERVICE, layer: 'asphalt' });
+  for (const { kind, pts, width = 2.6 } of map.lines) {
+    if (kind === 'path') line(flat(pts), width, { color: SIDEWALK, layer: 'paving' });
+  }
+  for (const { kind, pts, width = 4.4 } of map.lines) {
+    if (kind === 'service') line(flat(pts), width, { color: SERVICE, layer: 'asphalt' });
   }
   settle(900);
 

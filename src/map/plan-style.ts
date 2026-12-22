@@ -7,6 +7,7 @@ export const COLORS = {
   asphalt: '#6d7783',
   service: '#dfe1dc',
   construction: '#b9a88a',
+  path: '#d6cdbd',
   stream: '#8fc3e0',
   centerLine: '#f5c53b',
   paint: '#ffffff',
@@ -19,6 +20,7 @@ export const COLORS = {
 export const AREA_COLORS: Record<AreaKind, string> = {
   apartment: '#eff0e8',
   site: '#e9e3d6',
+  bare: '#efe9da',
   wood: '#c3dcb8',
   grass: '#dbe7c9',
   park: '#cfe5bd',
@@ -35,6 +37,7 @@ export const BUILDING_COLORS: Record<BuildingKind, string> = {
   factory: '#c8d0d7',
   school: '#e4d08a',
   public: '#bfd2e6',
+  frame: '#c9b49a',
   other: '#d6d6d1',
 };
 

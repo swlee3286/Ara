@@ -29,6 +29,7 @@ export const LEVELS: Record<BuildingKind, number> = {
   factory: 2,
   school: 4,
   public: 3,
+  frame: 8,
   other: 2,
 };
 

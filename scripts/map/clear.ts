@@ -53,7 +53,8 @@ function overlap(pts: Pt[], { a, b, half }: Strip): Pt | null {
   return [-uy * move, ux * move];
 }
 
-const crosses = (a: Pt[], b: Pt[]): boolean =>
+/** 두 다각형이 겹치는지 */
+export const crosses = (a: readonly Pt[], b: readonly Pt[]): boolean =>
   a.some((p) => insidePolygon(p, b)) ||
   b.some((p) => insidePolygon(p, a)) ||
   a.some((p, i) => b.some((q, k) => intersect(p, a[(i + 1) % a.length], q, b[(k + 1) % b.length]) !== null));

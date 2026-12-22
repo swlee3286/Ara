@@ -167,15 +167,17 @@ export function insidePolygon(p: Vec, poly: readonly Vec[]): boolean {
   return inside;
 }
 
-/** 다각형까지의 거리. 안쪽이면 0 */
-export function distToPolygon(p: Vec, poly: readonly Vec[]): number {
-  if (insidePolygon(p, poly)) return 0;
+/** 다각형 테두리까지의 거리 */
+export function distToEdge(p: Vec, poly: readonly Vec[]): number {
   let best = Infinity;
   for (let i = 0; i < poly.length; i++) {
     best = Math.min(best, distToSegment(p, poly[i], poly[(i + 1) % poly.length]));
   }
   return best;
 }
+
+/** 다각형까지의 거리. 안쪽이면 0 */
+export const distToPolygon = (p: Vec, poly: readonly Vec[]): number => (insidePolygon(p, poly) ? 0 : distToEdge(p, poly));
 
 /** 넓이. 반시계 방향이면 + */
 export function signedArea(poly: readonly Vec[]): number {

@@ -1,9 +1,9 @@
 /** 지하차도, 터널, 다리, 개울 둑처럼 평평하지 않은 것 */
 import type { Cells } from './cells';
 import { along, dist, slice } from './geom';
-import { ASPHALT, isFlat, paint, sidewalkOf } from './ground';
+import { ASPHALT, isFlat, paint } from './ground';
 import { LAYERS, type Layer } from './layers';
-import { paintLines, widthOf, type PaintLine } from './marks';
+import { paintLines, sidewalkOf, widthOf, type PaintLine } from './marks';
 import { MeshBuilder, rgb, shade, type Rgb } from './mesh';
 import type { StreamBed } from './streams';
 import { runs, shifted, sideways, strip } from './strips';

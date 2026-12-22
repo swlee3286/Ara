@@ -2,8 +2,10 @@
 import type { Building, Junction, MapData, Pt, Pt3, Road, Span } from '../../src/map/types';
 import type { Review } from '../../src/check/types';
 import { clearRoads } from './clear';
+import { addExtras, NO_EXTRAS, type Extras } from './extras';
 import { buildGraph, edgeLength, pairDualRoads, type Leg } from './graph';
 import { applyHeights } from './height';
+import { buildSchools, fillTowns } from './infill';
 import { buildJunctions, type Cluster } from './junctions';
 import { parseOsm, projection } from './osm';
 import type { Overrides } from './overrides';
@@ -17,6 +19,12 @@ const cm = (v: number): number => Math.round(v * 100) / 100 + 0;
 const dm = (v: number): number => Math.round(v * 10) / 10 + 0;
 const roundPts = <T extends readonly number[]>(pts: readonly T[], by = cm): T[] =>
   pts.map((p) => p.map(by) as unknown as T);
+const tidy = (b: Building): Building => ({
+  ...b,
+  height: dm(b.height),
+  pts: roundPts(b.pts, dm),
+  ...(b.holes ? { holes: b.holes.map((h) => roundPts(h, dm)) } : {}),
+});
 
 /**
  * 지도 밖으로만 이어지는 도로를 코스에서 뺀다.
@@ -64,14 +72,15 @@ function markCourse(map: Pick<MapData, 'roads' | 'lanes' | 'turns' | 'junctions'
   }
 }
 
-export function convert(xml: string, overrides: Overrides): { map: MapData; review: Review } {
+export function convert(xml: string, overrides: Overrides, extras: Extras = NO_EXTRAS): { map: MapData; review: Review } {
   const osm = parseOsm(xml);
-  const { project, halfX, halfY } = projection(osm.bounds);
+  const { project, locate, halfX, halfY } = projection(osm.bounds);
   const position = (ref: string): Pt => {
     const node = osm.nodes.get(ref);
     if (!node) throw new Error(`map.osm에 ${ref}번 점이 없습니다.`);
     return project(node.lat, node.lon);
   };
+  addExtras(osm, extras, position, locate);
 
   const ways = readWays(osm, overrides, position);
   const graph = buildGraph(ways, position, halfX, halfY);
@@ -157,14 +166,7 @@ export function convert(xml: string, overrides: Overrides): { map: MapData; revi
     stopLines: shapes.stopLines.map((l) => ({ ...l, s: cm(l.s) })),
     crosswalks: shapes.crosswalks.map((c) => ({ ...c, s: cm(c.s) })),
     busStops: scenery.busStops.map((b) => ({ ...b, p: b.p.map(cm) as Pt })),
-    buildings: scenery.buildings.map(
-      (b): Building => ({
-        ...b,
-        height: dm(b.height),
-        pts: roundPts(b.pts, dm),
-        ...(b.holes ? { holes: b.holes.map((h) => roundPts(h, dm)) } : {}),
-      }),
-    ),
+    buildings: scenery.buildings.map(tidy),
     areas: scenery.areas.map((a) => ({
       ...a,
       pts: roundPts(a.pts, dm),
@@ -174,6 +176,11 @@ export function convert(xml: string, overrides: Overrides): { map: MapData; revi
     labels: scenery.labels.map((l) => ({ ...l, p: l.p.map(dm) as Pt })),
     places: scenery.places.map((l) => ({ ...l, p: l.p.map(dm) as Pt })),
   };
+  // 지도에 건물 모양이 없는 학교와 동네를 채운다.
+  const schools = buildSchools(map);
+  map.buildings.push(...schools.buildings.map(tidy));
+  map.areas.push(...schools.areas.map((a) => ({ ...a, pts: roundPts(a.pts, dm) })));
+  map.buildings.push(...fillTowns(map, extras.동네).map(tidy));
   markCourse(map);
   return { map, review: makeReview({ osm, position, graph, junctions, scenery, overpasses, roadId, map }) };
 }

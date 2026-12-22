@@ -69,7 +69,7 @@ export class MapPainter {
   private readonly ctx: CanvasRenderingContext2D;
   private readonly areas = new Map<AreaKind, Path2D>();
   private readonly buildings = new Map<BuildingKind, Path2D>();
-  private readonly lines = { service: new Path2D(), construction: new Path2D(), stream: new Path2D() };
+  private readonly lines = { service: new Path2D(), construction: new Path2D(), stream: new Path2D(), path: new Path2D() };
   private readonly polygons = new Map<string, Path2D>();
   private readonly tunnels = new Path2D();
   private readonly center = new Path2D();
@@ -273,6 +273,7 @@ export class MapPainter {
     };
     line(this.lines.stream, COLORS.stream, Math.max(5, 1.2 / k));
     ctx.lineCap = 'round';
+    if (k > 0.5) line(this.lines.path, COLORS.path, Math.max(2.4, 0.8 / k));
     if (k > 0.3) line(this.lines.service, COLORS.service, Math.max(4, 1 / k));
     ctx.lineCap = 'butt';
     if (this.showBuildings) {

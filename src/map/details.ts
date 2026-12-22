@@ -2,9 +2,9 @@
 import { CELL, Cells, meshCells } from './cells';
 import { along, dist, distToSegment, slice } from './geom';
 import { Grid } from './grid';
-import { isFlat, sidewalkOf } from './ground';
+import { isFlat } from './ground';
 import { LAYERS } from './layers';
-import { widthOf } from './marks';
+import { sidewalkOf, widthOf } from './marks';
 import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import type { Plants } from './plants';
 import { random } from './random';

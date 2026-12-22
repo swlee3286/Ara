@@ -1,10 +1,11 @@
 /**
  * 1단계 완료 기준을 실제 지도에서 확인한다.
- * 변환기가 만든 중간 결과를 쓰지 않고, 원본 map.osm을 따로 계산한 값과 map.json을 견준다.
+ * 변환기가 만든 중간 결과를 쓰지 않고, 원본 map.osm(과 extras.json에 적은 길)을 따로 계산한 값과 map.json을 견준다.
  */
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { convert } from '../scripts/map/convert';
+import { addExtras, parseExtras } from '../scripts/map/extras';
 import { parseOsm, projection, type OsmWay } from '../scripts/map/osm';
 import { parseOverrides } from '../scripts/map/overrides';
 import { along, bezier, dist, distToPolygon, intersect, lengthOf, nearest, wrapAngle } from '../src/map/geom';
@@ -12,7 +13,7 @@ import type { Junction, MapData, Pt, Road } from '../src/map/types';
 
 const read = (name: string) => readFileSync(new URL(`../${name}`, import.meta.url), 'utf8');
 const osm = parseOsm(read('map.osm'));
-const { project, halfX, halfY } = projection(osm.bounds);
+const { project, locate, halfX, halfY } = projection(osm.bounds);
 const at = (ref: string): Pt => {
   const { lat, lon } = osm.nodes.get(ref)!;
   return project(lat, lon);
@@ -20,6 +21,8 @@ const at = (ref: string): Pt => {
 const text = read('map.json');
 const map = JSON.parse(text) as MapData;
 const overrides = parseOverrides(read('overrides.json'));
+const extras = parseExtras(read('extras.json'));
+addExtras(osm, extras, at, locate);
 
 const inside = ([x, y]: readonly number[], margin = 0) => Math.abs(x) < halfX - margin && Math.abs(y) < halfY - margin;
 const drivable = [...osm.ways.values()].filter((w) => /^(secondary|tertiary|residential|unclassified)(_link)?$/.test(w.tags.highway ?? ''));
@@ -345,8 +348,8 @@ describe('차로와 회전 경로', () => {
 });
 
 describe('파일', () => {
-  it('map.json은 지금의 map.osm과 overrides.json으로 만든 것이다', () => {
-    const made = convert(read('map.osm'), overrides);
+  it('map.json은 지금의 map.osm, overrides.json, extras.json으로 만든 것이다', () => {
+    const made = convert(read('map.osm'), overrides, extras);
     expect(JSON.stringify(made.map) === text).toBe(true);
     expect(JSON.stringify(made.review) === read('map-review.json')).toBe(true);
   });
