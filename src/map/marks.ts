@@ -1,5 +1,6 @@
 /** 도로 폭과 노면 선의 위치. 위에서 본 지도와 3D 화면이 함께 쓴다. */
-import type { MapData, Road } from './types';
+import { along } from './geom';
+import type { Crosswalk, MapData, Pt3, Road } from './types';
 
 export const widthOf = ({ shared, lanes }: Road, laneWidth: number): number =>
   (shared ? 1 : lanes[0] + lanes[1]) * laneWidth;
@@ -13,6 +14,14 @@ export function sidewalkOf({ cls, link }: Road): number {
 /** 도로 가운데 선에서 중앙선까지의 거리(오른쪽 +). 방향별 차로 수가 다르면 가운데가 아니다. */
 export const centerOf = ({ shared, lanes }: Road, laneWidth: number): number =>
   shared ? 0 : ((lanes[1] - lanes[0]) / 2) * laneWidth;
+
+/** 횡단보도가 양쪽 보도와 만나는 두 점. 도로 방향으로 볼 때 [왼쪽, 오른쪽] */
+export function crossingEnds({ roads, laneWidth }: Pick<MapData, 'roads' | 'laneWidth'>, { road, s }: Crosswalk): [Pt3, Pt3] {
+  const { p, heading } = along(roads[road].pts, s);
+  const half = widthOf(roads[road], laneWidth) / 2;
+  const [x, y] = [Math.sin(heading) * half, -Math.cos(heading) * half];
+  return [[p[0] - x, p[1] - y, p[2]], [p[0] + x, p[1] + y, p[2]]];
+}
 
 export interface PaintLine {
   road: number;
