@@ -1,5 +1,5 @@
 /** 도로처럼 선을 따라 이어지는 띠 */
-import { along, dist, slice } from './geom';
+import { along, dist, lengthOf, slice } from './geom';
 import type { MeshBuilder, Rgb } from './mesh';
 import { WHITE } from './mesh';
 import { LAYERS, layerIndex, type Layer } from './layers';
@@ -108,4 +108,9 @@ export function runs(pts: readonly Pt3[], test: (a: Pt3, b: Pt3) => boolean): [f
   return out;
 }
 
-export const pointAt = (pts: readonly Pt3[], s: number): Pt3 => along(pts, s).p;
+/** 선을 step보다 길지 않은 토막으로 고르게 나눈 점들 */
+export function finer(pts: readonly Pt3[], step: number): Pt3[] {
+  const total = lengthOf(pts);
+  const count = Math.max(1, Math.ceil(total / step));
+  return Array.from({ length: count + 1 }, (_, i) => along(pts, (total * i) / count).p);
+}

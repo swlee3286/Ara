@@ -1,13 +1,13 @@
 /** 간판과 이름표: 가게, 관공서, 학교, 지하철 출입구, 버스정류장, 아파트 단지 이름 */
 import { brandOf, type Site } from './buildings';
 import type { Cells } from './cells';
-import { centroid, dist, distToPolygon, insidePolygon, intersect, nearest } from './geom';
+import { along, centroid, dist, distToPolygon, intersect, nearest } from './geom';
 import { Grid } from './grid';
 import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import { random, seedOf } from './random';
 import type { RoadIndex } from './roads';
 import type { Arcade } from './shops';
-import type { MapData, Place, PlaceKind, Pt, Pt3 } from './types';
+import type { MapData, Place, PlaceKind, Pt, Pt3, Road } from './types';
 import type { Walls } from './walls';
 import { roughWidth, type Writing } from './writing';
 
@@ -18,6 +18,9 @@ const GLASS = rgb('#a9c0cc');
 const SUBWAY = rgb('#2b6cb8');
 const BUS = rgb('#2f7d4f');
 const STONE = rgb('#8f8a80');
+
+/** 버스정류장이 다른 길에 걸칠 때 옮겨 볼 거리(m) */
+const SHIFTS = [0, 3, -3, 6, -6, 10, -10, 15, -15, 20, -20, 28, -28, 36, -36];
 
 const boards = (list: [string, string][]): [Rgb, Rgb][] => list.map(([a, b]) => [rgb(a), rgb(b)]);
 const BOARDS: Record<PlaceKind, [board: Rgb, ink: Rgb][]> = {
@@ -184,26 +187,28 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
 
   for (const { name, p } of map.busStops) busStop(name, p);
 
-  /** 버스정류장. 지도의 점은 노면 위에 찍힌 것도 있어 보도로 옮긴다. */
+  /** 버스정류장. 지도의 점은 노면 위에 찍힌 것도 있어 가장 가까운 길의 보도로 옮긴다. */
   function busStop(name: string, p: Pt): void {
-    let spot = { d: Infinity, p, heading: 0 };
-    for (const piece of roads.near(p[0], p[1], 40)) {
-      const { a, b, half, length } = piece;
-      if (length < 0.1 || piece.road.link) continue;
+    let found: { d: number; road: Road; half: number; s: number; side: number } | null = null;
+    for (const { a, b, half, length, road, s } of roads.near(p[0], p[1], 40)) {
+      if (length < 0.1 || road.link) continue;
       const n = nearest([a, b], p);
-      if (n.d - half >= spot.d) continue;
-      const heading = Math.atan2(b[1] - a[1], b[0] - a[0]);
+      if (found && n.d - half >= found.d) continue;
       // 왕복 분리 도로는 늘 오른쪽에 보도가 있다.
-      const side = piece.road.dual ? 1 : n.side;
-      const t = n.s / length;
-      const w = (half + 2.1) * side;
-      spot = {
-        d: n.d - half,
-        p: [a[0] + (b[0] - a[0]) * t + Math.sin(heading) * w, a[1] + (b[1] - a[1]) * t - Math.cos(heading) * w],
-        heading: side === 1 ? heading : heading + Math.PI,
-      };
+      found = { d: n.d - half, road, half, s: s + n.s, side: road.dual ? 1 : n.side };
     }
-    const { p: q, heading } = spot;
+    if (!found) return;
+    const { road, half, s, side } = found;
+    // 교차로나 옆 골목에 걸치면 길을 따라 비켜 세운다.
+    let [q, heading]: [Pt, number] = [p, 0];
+    for (const k of SHIFTS) {
+      const { p: middle, heading: way } = along(road.pts, Math.min(road.length, Math.max(0, s + k)));
+      const spot: Pt = [middle[0] + Math.sin(way) * (half + 2.1) * side, middle[1] - Math.cos(way) * (half + 2.1) * side];
+      if (k === 0) [q, heading] = [spot, side === 1 ? way : way + Math.PI];
+      if (![-2.5, 0, 3.3].every((f) => roads.clearance(spot[0] + Math.cos(way) * f * side, spot[1] + Math.sin(way) * f * side, 3) > 1.5)) continue;
+      [q, heading] = [spot, side === 1 ? way : way + Math.PI];
+      break;
+    }
     const mesh = cells.at(q[0], q[1]);
     const at = (f: number, r: number): Pt => [q[0] + Math.cos(heading) * f + Math.sin(heading) * r, q[1] + Math.sin(heading) * f - Math.cos(heading) * r];
     if (!buildingAt(at(0, 0.9), 0.6)) {
@@ -218,11 +223,11 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
     mesh.box([...pole, 0], heading, 0.045, 0.045, 2.35, { color: STEEL });
     walls.pole(pole, 0.12);
     const text = name || '버스정류장';
-    const half = Math.max(0.55, Math.min(2.2, roughWidth(text, 0.34) + 0.3) / 2);
-    mesh.box([pole[0], pole[1], 2.35], heading + Math.PI / 2, half, 0.03, 0.5, { color: BUS, bottom: true });
+    const wide = Math.max(1.1, Math.min(2.2, roughWidth(text, 0.34) + 0.3));
+    mesh.box([pole[0], pole[1], 2.35], heading + Math.PI / 2, wide / 2, 0.03, 0.5, { color: BUS, bottom: true });
     for (const face of [heading - Math.PI / 2, heading + Math.PI / 2]) {
       const n: Pt = [Math.sin(face), -Math.cos(face)];
-      out.push({ text, p: [pole[0] + n[0] * 0.05, pole[1] + n[1] * 0.05, 2.6], right: face, size: 0.34, width: half * 2 - 0.16, color: WHITE });
+      out.push({ text, p: [pole[0] + n[0] * 0.05, pole[1] + n[1] * 0.05, 2.6], right: face, size: 0.34, width: wide - 0.16, color: WHITE });
     }
   }
 
@@ -232,7 +237,7 @@ export function buildSigns(map: MapData, sites: Site[], roads: RoadIndex, cells:
     const gate = gateOf(pts, service.map((l) => l.pts), roads);
     if (!gate) continue;
     const spot = spotNear(gate, 2.6);
-    if (distToPolygon(spot, pts) > 14 || insidePolygon(spot, []) || !free(spot, 1.2)) continue;
+    if (distToPolygon(spot, pts) > 14 || !free(spot, 1.2)) continue;
     const text = kind === 'apartment' ? brandOf(name) : name;
     const right = alongRoad(spot);
     standing(cells, out, text, spot, right, { low: 0, high: 1.7, size: 0.72, board: kind === 'apartment' ? STONE : rgb('#4d6a52'), ink: WHITE, post: false });

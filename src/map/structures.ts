@@ -1,12 +1,13 @@
 /** 지하차도, 터널, 다리, 개울 둑처럼 평평하지 않은 것 */
 import type { Cells } from './cells';
-import { along, dist, slice } from './geom';
+import { along, dist, distToSegment, slice } from './geom';
 import { ASPHALT, isFlat, paint } from './ground';
 import { LAYERS, type Layer } from './layers';
 import { paintLines, sidewalkOf, widthOf, type PaintLine } from './marks';
 import { MeshBuilder, rgb, shade, type Rgb } from './mesh';
+import { isSunk, type Piece, type RoadIndex } from './roads';
 import type { StreamBed } from './streams';
-import { runs, shifted, sideways, strip } from './strips';
+import { finer, runs, shifted, sideways, strip } from './strips';
 import { COVER } from './terrain';
 import type { MapData, Pt, Pt3, Road, Span } from './types';
 import type { Walls } from './walls';
@@ -42,7 +43,7 @@ export interface Structures {
   portals: Portal[];
 }
 
-export function buildStructures(map: MapData, cells: Cells<MeshBuilder>, walls: Walls, beds: StreamBed[]): Structures {
+export function buildStructures(map: MapData, roads: RoadIndex, cells: Cells<MeshBuilder>, walls: Walls, beds: StreamBed[]): Structures {
   const openings = new MeshBuilder();
   const portals: Portal[] = [];
   const lines = paintLines(map);
@@ -58,8 +59,8 @@ export function buildStructures(map: MapData, cells: Cells<MeshBuilder>, walls: 
     for (const span of road.spans) {
       const flat = Math.abs(along(road.pts, (span.from + span.to) / 2).p[2]) < 0.02;
       if (!flat) continue;
-      if (span.structure === 'tunnel') portals.push(...tunnel(map, road, span, cells, walls));
-      if (span.structure === 'bridge') bridgeRails(map, road, span, cells, walls);
+      if (span.structure === 'tunnel') portals.push(...tunnel(map, roads, road, span, cells, walls));
+      if (span.structure === 'bridge') bridgeRails(map, roads, road, span, cells, walls);
     }
   }
   for (const bed of beds) stream(bed, cells, walls, openings);
@@ -300,41 +301,53 @@ export function rail(cells: Cells<MeshBuilder>, pts: readonly Pt3[], height = 1.
   }
 }
 
-/** 땅 높이 그대로 지나는 다리의 양쪽 난간 */
-function bridgeRails(map: MapData, road: Road, span: Span, cells: Cells<MeshBuilder>, walls: Walls): void {
+/** 땅 높이 그대로 지나는 다리의 양쪽 난간. 옆 길이 갈라지고 합쳐지는 곳에서는 끊어 둔다. */
+function bridgeRails(map: MapData, roads: RoadIndex, road: Road, span: Span, cells: Cells<MeshBuilder>, walls: Walls): void {
   const pts = slice(road.pts, span.from, span.to);
   const normals = sideways(pts);
   const half = widthOf(road, map.laneWidth) / 2;
   const walk = sidewalkOf(road) + 0.2;
   const sides = road.dual ? [half + walk] : [-half - walk, half + walk];
+  const other = (piece: Piece) => piece.road !== road && !isSunk(piece);
   for (const side of sides) {
-    const line = shifted(pts, normals, side);
-    rail(cells, line);
-    for (let i = 1; i < line.length; i++) walls.add(line[i - 1], line[i], 0, 1.05);
+    const line = finer(shifted(pts, normals, side), 2.5);
+    for (const [from, to] of runs(line, (a, b) => roads.clearance((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 3, other) > 0.5)) {
+      const part = slice(line, from, to);
+      rail(cells, part);
+      for (let i = 1; i < part.length; i++) walls.add(part[i - 1], part[i], 0, 1.05);
+    }
   }
 }
 
 /** 산 밑을 지나는 터널. 안쪽 벽과 천장, 양쪽 입구를 만든다. */
-function tunnel(map: MapData, road: Road, span: Span, cells: Cells<MeshBuilder>, walls: Walls): Portal[] {
+function tunnel(map: MapData, roads: RoadIndex, road: Road, span: Span, cells: Cells<MeshBuilder>, walls: Walls): Portal[] {
   const edge = widthOf(road, map.laneWidth) / 2 + 1.2;
   const pts = slice(road.pts, span.from, span.to);
   const normals = sideways(pts);
+  // 왕복 분리 도로의 반대편 터널이 바짝 붙어 있으면 그 사이 한가운데에 안쪽 벽을 세운다.
+  let inner = edge;
+  for (const p of road.dual ? finer(pts, 4) : []) {
+    for (const piece of roads.near(p[0], p[1], edge * 2)) {
+      if (piece.road !== road && piece.structure === 'tunnel') inner = Math.min(inner, distToSegment(p, piece.a, piece.b) / 2);
+    }
+  }
   const inside = shade(rgb('#c9c6bd'), 0.62);
   for (const side of [-1, 1] as const) {
-    const line = shifted(pts, normals, side * edge);
+    const line = shifted(pts, normals, side === 1 ? edge : -inner);
     wallAlong(cells, line, () => 0, () => CEILING + 0.4, side === 1 ? 1 : -1, inside);
     for (let i = 1; i < line.length; i++) walls.add(line[i - 1], line[i], 0, CEILING);
+    if (side === -1 && inner < edge) continue;
     // 벽 앞의 점검 통로
     const kerb = side * (edge - 0.9);
     wallAlong(cells, shifted(pts, normals, kerb), () => 0, () => 0.22, side === 1 ? 1 : -1, shade(CONCRETE, 0.8));
     const { p } = along(pts, 1);
     strip(cells.at(p[0], p[1]), pts, Math.min(kerb, side * edge), Math.max(kerb, side * edge), { color: shade(CONCRETE, 0.55), lift: 0.22 });
   }
-  const [l, r] = [shifted(pts, normals, -edge, CEILING + 0.4), shifted(pts, normals, edge, CEILING + 0.4)];
+  const [l, r] = [shifted(pts, normals, -inner, CEILING + 0.4), shifted(pts, normals, edge, CEILING + 0.4)];
   for (let i = 1; i < pts.length; i++) {
     cells.at(pts[i][0], pts[i][1]).quad([l[i - 1], l[i], r[i], r[i - 1]], { color: shade(DARK, 0.75) });
   }
-  lamps(cells, pts, normals, edge * 0.6, () => CEILING + 0.4);
+  lamps(cells, pts, normals, inner * 0.6, () => CEILING + 0.4);
 
   const portals: Portal[] = [];
   const atEdge = (s: number) => {
@@ -351,27 +364,27 @@ function tunnel(map: MapData, road: Road, span: Span, cells: Cells<MeshBuilder>,
     const mesh = cells.at(p[0], p[1]);
     const top = COVER + 0.9;
     const mouth = CEILING + 0.4;
-    // 왕복 분리 도로의 안쪽은 반대편 터널과 가까워 날개벽을 짧게 한다.
-    const gap = road.dual ? road.dual / 2 - edge : WING;
-    const wing = [WING, WING];
-    if (road.dual) wing[out === -1 ? 0 : 1] = Math.max(1, Math.min(WING, gap));
-    const [wl, wr] = [-edge - wing[0], edge + wing[1]];
-    // 산비탈처럼 바깥으로 갈수록 낮아지는 날개벽
-    wall(mesh, spot(wl), spot(-edge), [0, 0], [top * 0.45, top], STONE, 'stone');
-    wall(mesh, spot(edge), spot(wr), [0, 0], [top, top * 0.45], STONE, 'stone');
-    wall(mesh, spot(-edge), spot(edge), [mouth, mouth], [top, top], STONE, 'stone');
+    // 왕복 분리 도로의 안쪽은 반대편 터널과 가까워 날개벽을 짧게 하고, 벽을 나눠 쓰면 만들지 않는다.
+    const wing = !road.dual ? WING : inner < edge ? 0 : Math.max(1, Math.min(WING, road.dual / 2 - edge));
+    const [el, er] = out === -1 ? [-inner, edge] : [-edge, inner];
+    const [wl, wr] = out === -1 ? [el - wing, er + WING] : [el - WING, er + wing];
     const lid = (a: number, b: number, ha: number, hb: number) =>
       mesh.quad([[...spot(a), ha], [...spot(b), hb], [...spot(b, 1), hb], [...spot(a, 1), ha]], { color: shade(STONE, 1.15) });
-    lid(wl, -edge, top * 0.45, top);
-    lid(-edge, edge, top, top);
-    lid(edge, wr, top, top * 0.45);
     // 입구 바로 뒤의 지붕. 산비탈이 시작되기 전의 빈틈을 덮는다.
     const roofTop = COVER - 0.6;
-    mesh.quad([[...spot(wl), roofTop * 0.45], [...spot(-edge), roofTop], [...spot(-edge, 14), roofTop], [...spot(wl, 14), roofTop * 0.45]], { color: GRASS, layer: 'grass', uv: [0, 0, 1, 1] });
-    mesh.quad([[...spot(-edge), roofTop], [...spot(edge), roofTop], [...spot(edge, 14), roofTop], [...spot(-edge, 14), roofTop]], { color: GRASS, layer: 'grass', uv: [0, 0, 1, 1] });
-    mesh.quad([[...spot(edge), roofTop], [...spot(wr), roofTop * 0.45], [...spot(wr, 14), roofTop * 0.45], [...spot(edge, 14), roofTop]], { color: GRASS, layer: 'grass', uv: [0, 0, 1, 1] });
-    walls.add(spot(wl), spot(-edge), 0, top);
-    walls.add(spot(edge), spot(wr), 0, top);
+    const roof = (a: number, b: number, ha: number, hb: number) =>
+      mesh.quad([[...spot(a), ha], [...spot(b), hb], [...spot(b, 14), hb], [...spot(a, 14), ha]], { color: GRASS, layer: 'grass', uv: [0, 0, 1, 1] });
+    wall(mesh, spot(el), spot(er), [mouth, mouth], [top, top], STONE, 'stone');
+    lid(el, er, top, top);
+    roof(el, er, roofTop, roofTop);
+    // 산비탈처럼 바깥으로 갈수록 낮아지는 날개벽
+    for (const [a, b, ha, hb] of [[wl, el, 0.45, 1], [er, wr, 1, 0.45]]) {
+      if (a === b) continue;
+      wall(mesh, spot(a), spot(b), [0, 0], [top * ha, top * hb], STONE, 'stone');
+      lid(a, b, top * ha, top * hb);
+      roof(a, b, roofTop * ha, roofTop * hb);
+      walls.add(spot(a), spot(b), 0, top);
+    }
     portals.push({ x: p[0], y: p[1], heading: Math.atan2(fy, fx), edge });
   }
   return portals;

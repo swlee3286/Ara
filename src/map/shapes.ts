@@ -42,7 +42,7 @@ export function buildShapes(map: MapData): Shapes {
   const walls = new Walls();
   const [cells, small, boards] = [meshCells(), meshCells(), meshCells()];
   const beds = streamBeds(map, roads);
-  const { openings, portals } = buildStructures(map, cells, walls, beds);
+  const { openings, portals } = buildStructures(map, roads, cells, walls, beds);
   const sites = sitesOf(map);
   const arcade = new Arcade();
   const writings = [
