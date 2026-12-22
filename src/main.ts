@@ -47,7 +47,8 @@ async function main(): Promise<void> {
     drive = new Drive(find('#view'), buildShapes(map), () => escape());
   } catch (error) {
     console.error(error);
-    loading.textContent = '이 브라우저에서는 3D 화면을 그릴 수 없어요. 크롬이나 엣지 최신 버전으로 열어 주세요.';
+    loading.textContent =
+      '3D 화면을 열 수 없어요. 크롬이나 엣지 최신 버전에서, 브라우저 설정의 "시스템"에 있는 "그래픽 가속 사용"을 켜고 다시 열어 주세요.';
     return;
   }
 
