@@ -13,6 +13,8 @@ export interface MenuActions {
   pick: () => void;
   /** 그림을 얼마나 곱게 그릴지 */
   picture: Picture;
+  /** 얼마나 부드럽게 그리고 있었는지. 아직 달리지 않았으면 빈 글자 */
+  readonly report: string;
 }
 
 const PICTURES: [Picture, string][] = [
@@ -84,7 +86,7 @@ export class Menu {
     });
     const mark = () => choices.forEach(([picture, choice]) => choice.setAttribute('aria-pressed', String(picture === this.actions.picture)));
     mark();
-    return el('div', { className: 'pictures' }, el('span', {}, '그림'), el('div', {}, ...choices.map(([, choice]) => choice)));
+    return el('div', { className: 'pictures' }, el('span', {}, '그림'), el('div', {}, ...choices.map(([, choice]) => choice)), el('small', {}, this.actions.report));
   }
 
   hide(): void {

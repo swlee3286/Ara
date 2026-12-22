@@ -49,6 +49,11 @@ export class Quality {
     return LEVELS[this.chosen === 'auto' ? this.level : FIXED[this.chosen]];
   }
 
+  /** 지금 몇 번째로 고운 단계인지. 예: 1/5 */
+  get step(): string {
+    return `${LEVELS.indexOf(this.now) + 1}/${LEVELS.length}`;
+  }
+
   get picture(): Picture {
     return this.chosen;
   }

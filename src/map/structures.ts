@@ -64,6 +64,7 @@ export function buildStructures(map: MapData, roads: RoadIndex, cells: Cells<Mes
     }
   }
   for (const bed of beds) stream(bed, cells, walls, openings);
+  shores(map, roads, walls);
   barricades(map, cells, walls);
   return { openings, portals };
 }
@@ -417,6 +418,18 @@ function stream({ left, right, waterLeft, waterRight, depth, edge }: StreamBed, 
     walls.add(l[i], r[i], -1, 1);
   }
   for (let i = 1; i < edge.length; i++) walls.add(edge[i - 1], edge[i], -1, 1);
+}
+
+/** 저수지와 연못에는 들어갈 수 없다. 길이 지나는 곳은 비워 둔다. */
+function shores(map: MapData, roads: RoadIndex, walls: Walls): void {
+  for (const { kind, pts } of map.areas) {
+    if (kind !== 'water') continue;
+    const edge = finer([...pts, pts[0]].map(([x, y]): Pt3 => [x, y, 0]), 5);
+    for (let i = 1; i < edge.length; i++) {
+      const [a, b] = [edge[i - 1], edge[i]];
+      if (roads.clearance((a[0] + b[0]) / 2, (a[1] + b[1]) / 2, 4) > 3) walls.add(a, b, 0, 1);
+    }
+  }
 }
 
 /** 지도가 끝나는 도로를 막는 가림대 */

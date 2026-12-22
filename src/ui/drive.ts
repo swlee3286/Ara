@@ -25,6 +25,12 @@ const BLINK = 0.36;
 /** 1초에 120번, 144번 바뀌는 화면에서는 한 번씩 걸러 그린다. 이보다 빨리 다시 그리지 않는다(1000분의 1초). */
 const SOON = 9;
 
+/** 그래픽 장치를 쓰지 않고 셈으로만 그리는 브라우저인지. 그러면 아주 느리다. */
+function unaided(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+  const info = gl.getExtension('WEBGL_debug_renderer_info');
+  return /swiftshader|llvmpipe|basic render/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+}
+
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
@@ -43,6 +49,9 @@ export class Drive {
   private readonly inner = new PerspectiveCamera(60, 1, 0.04, 9);
   private last = 0;
   private running = false;
+  /** 화면 한 장에 걸리는 시간을 고르게 다듬은 값(1000분의 1초). 아직 달리지 않았으면 0 */
+  private pace = 0;
+  private warned = false;
   private stale = true;
   /** 고개를 돌린 각도와 차체가 쏠린 각도 */
   private look = 0;
@@ -74,6 +83,8 @@ export class Drive {
     this.keys = new Keys((press) => (press.do === 'pause' ? onPause() : this.press(press)));
     this.resize();
     window.addEventListener('resize', () => this.resize());
+    // 절전에서 깨어날 때처럼 그래픽 장치가 처음으로 돌아가면, 올려 둔 것이 사라지므로 다시 연다.
+    canvas.addEventListener('webglcontextrestored', () => location.reload());
     this.world.warm(this.outer);
     requestAnimationFrame(this.frame);
   }
@@ -93,6 +104,11 @@ export class Drive {
   set picture(picture: Picture) {
     this.quality.picture = picture;
     this.resize();
+  }
+
+  /** 얼마나 부드럽게 그리고 있었는지 */
+  get report(): string {
+    return this.pace ? `1초에 ${Math.round(1000 / this.pace)}장 · 그림 단계 ${this.quality.step}` : '';
   }
 
   /** 이 컴퓨터가 한 장 그리는 데 걸리는 시간을 재어 알맞은 단계에서 시작한다. */
@@ -116,6 +132,10 @@ export class Drive {
     this.running = this.keys.active = true;
     this.last = performance.now();
     this.hud.show(true);
+    if (!this.warned && unaided(this.renderer.getContext())) {
+      this.hud.say('그래픽 가속이 꺼져 있어 느려요. 브라우저 설정의 "시스템"에서 "그래픽 가속 사용"을 켜고 다시 열어 주세요.', 9);
+    }
+    this.warned = true;
   }
 
   pause(): void {
@@ -168,6 +188,7 @@ export class Drive {
     if (ms < SOON) return;
     this.last = now;
     if (this.running) {
+      if (ms < 400) this.pace += (ms - this.pace) * (this.pace ? 0.05 : 1);
       if (this.quality.measure(ms)) this.resize();
       this.move(Math.min(0.1, Math.max(0, ms / 1000)));
     }

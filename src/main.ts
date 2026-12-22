@@ -89,6 +89,9 @@ async function main(): Promise<void> {
     set picture(picture) {
       drive.picture = picture;
     },
+    get report() {
+      return drive.report;
+    },
   });
   const picker = new Picker(
     map,

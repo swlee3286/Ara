@@ -304,6 +304,11 @@ kbd + kbd {
   outline-offset: -3px;
 }
 
+.pictures small {
+  margin-left: auto;
+  color: var(--muted);
+}
+
 .card dl {
   display: grid;
   grid-template-columns: 1fr 1fr;
