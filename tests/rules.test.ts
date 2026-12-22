@@ -1,8 +1,9 @@
 /** 작은 지도로 변환 규칙을 하나씩 확인한다. */
 import { describe, expect, it } from 'vitest';
+import { NO_EXTRAS, parseExtras } from '../scripts/map/extras';
 import { parseOsm, type Tags } from '../scripts/map/osm';
 import { NO_OVERRIDES, parseOverrides } from '../scripts/map/overrides';
-import { along, nearest } from '../src/map/geom';
+import { along, dist, nearest } from '../src/map/geom';
 import { buildSmallMap, junctionAt, roadsOf, turnsAt, type SmallMap } from './small-map';
 
 const secondary = { highway: 'secondary' };
@@ -250,5 +251,47 @@ describe('overrides.json', () => {
     expect(() => buildSmallMap(base, { ...NO_OVERRIDES, 도로: { 없는길: { 제한속도: 60 } } })).toThrow('없는길');
     expect(() => buildSmallMap(base, { ...NO_OVERRIDES, 구간: { 99: { 제한속도: 60 } } })).toThrow('99번 구간');
     expect(() => buildSmallMap(base, { ...NO_OVERRIDES, 교차로: { x: { 신호등: true } } })).toThrow('x번 교차로');
+  });
+});
+
+describe('extras.json', () => {
+  const street = crossing({ ...tertiary, name: '한길' }, residential);
+
+  it('새 도로의 끝을 가까운 도로에 붙여 교차로를 만들고, 가로지르는 도로와도 잇는다', () => {
+    const map = buildSmallMap(street, NO_OVERRIDES, { ...NO_EXTRAS, 길: [{ 종류: '도로', 이름: '새길', 점: [[-150, 9], [-150, 120], [90, 120]] }] });
+    const roads = map.roads.filter((r) => r.name === '새길');
+    const ends = roads.flatMap((r) => [r.from, r.to]).map((id) => map.junctions[id]);
+    // 한길에 붙은 곳, 남북으로 난 길을 가로지르는 곳, 막다른 끝
+    expect(ends.some((j) => dist(j.p, [-150, 0]) < 1 && j.kind === 'cross')).toBe(true);
+    expect(ends.some((j) => dist(j.p, [0, 120]) < 1 && j.kind === 'cross' && j.arms.length === 4)).toBe(true);
+    expect(ends.some((j) => dist(j.p, [90, 120]) < 1 && j.kind === 'end')).toBe(true);
+  });
+
+  it('동네를 채운 건물은 도로를 덮지 않고 서로 겹치지 않는다', () => {
+    const map = buildSmallMap(street, NO_OVERRIDES, { ...NO_EXTRAS, 동네: [{ 종류: '빌라', 층: [3, 5], 둘레: [[-200, -150], [200, -150], [200, 150], [-200, 150]] }] });
+    expect(map.buildings.length).toBeGreaterThan(20);
+    for (const { pts, levels } of map.buildings) {
+      expect(levels).toBeGreaterThanOrEqual(3);
+      expect(levels).toBeLessThanOrEqual(5);
+      for (const road of map.roads) for (const p of pts) expect(nearest(road.pts, p).d).toBeGreaterThan(3);
+    }
+    const middle = map.buildings.map(({ pts }) => [pts.reduce((s, p) => s + p[0], 0) / pts.length, pts.reduce((s, p) => s + p[1], 0) / pts.length]);
+    middle.forEach((a, i) => middle.slice(i + 1).forEach((b) => expect(dist(a, b)).toBeGreaterThan(5)));
+  });
+
+  it('지도에 이미 있는 가게는 두 번 넣지 않는다', () => {
+    const small: SmallMap = { ...street, points: { ...street.points, shop: [30, 30, { shop: 'convenience', name: '동네 슈퍼' }] } };
+    const map = buildSmallMap(small, NO_OVERRIDES, { ...NO_EXTRAS, 가게: [{ 종류: '가게', 이름: '동네슈퍼', 자리: [40, 30] }, { 종류: '음식', 이름: '국수집', 자리: [60, 30] }] });
+    expect(map.places.map((p) => p.name).sort()).toEqual(['국수집', '동네 슈퍼']);
+  });
+
+  it('잘못 적은 것을 조용히 넘기지 않고 어디가 틀렸는지 알려 준다', () => {
+    const wrong = (part: object) => () => parseExtras(JSON.stringify(part));
+    expect(wrong({ 건물들: [] })).toThrow('"건물들"은(는) 모르는 항목입니다');
+    expect(wrong({ 길: {} })).toThrow('"길"은(는) 목록이어야 합니다');
+    expect(wrong({ 길: [{ 종류: '도로', 점: [[0, 0]] }] })).toThrow('길 1번째의 "점"');
+    expect(wrong({ 가게: [{ 종류: '음식', 이름: '국수집', 자리: [0, 0] }, { 종류: '꽃', 이름: '꽃집', 자리: [0, 0] }] })).toThrow('가게 2번째의 "종류"');
+    expect(wrong({ 건물: [{ 종류: '상가', 크기: [20, 12], 자리: [0, 0], 방향: 0 }] })).toThrow('건물 1번째에 "층"이(가) 없습니다');
+    expect(() => buildSmallMap(street, NO_OVERRIDES, { ...NO_EXTRAS, '땅 바꾸기': [{ 자리: [50, 50], 종류: '공원' }] })).toThrow('아파트 단지나 공사장이 없습니다');
   });
 });

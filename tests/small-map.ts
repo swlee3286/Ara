@@ -1,5 +1,6 @@
 /** 시험용 작은 지도. 위치는 지도 가운데에서 잰 미터이고, 위도와 경도는 지어낸 값이다. */
 import { convert } from '../scripts/map/convert';
+import { NO_EXTRAS, type Extras } from '../scripts/map/extras';
 import { projection, type Tags } from '../scripts/map/osm';
 import { NO_OVERRIDES, type Overrides } from '../scripts/map/overrides';
 import type { Junction, MapData, Road } from '../src/map/types';
@@ -46,8 +47,8 @@ export function smallMapXml({ points, ways, restrictions = [] }: SmallMap): stri
   ].join('\n');
 }
 
-export const buildSmallMap = (small: SmallMap, overrides: Overrides = NO_OVERRIDES): MapData =>
-  convert(smallMapXml(small), overrides).map;
+export const buildSmallMap = (small: SmallMap, overrides: Overrides = NO_OVERRIDES, extras: Extras = NO_EXTRAS): MapData =>
+  convert(smallMapXml(small), overrides, extras).map;
 
 /** 이 점이 들어 있는 교차로 */
 export const junctionAt = (map: MapData, point: string): Junction => map.junctions.find((j) => j.osm.includes(point))!;
