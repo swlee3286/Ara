@@ -120,7 +120,10 @@ export interface StopLine {
   dir: 1 | -1;
   /** 도로 시작점에서 잰 위치 */
   s: number;
+  /** 도로 중간의 횡단보도 앞이면 -1 */
   junction: number;
+  /** signal: 신호등을 따른다, stop: 일시정지 표지가 있다, yield: 신호 없는 횡단보도라 건너는 사람이 있으면 멈춘다. */
+  rule: 'signal' | 'stop' | 'yield';
 }
 
 export interface Crosswalk {

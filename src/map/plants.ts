@@ -5,9 +5,10 @@ import { Grid } from './grid';
 import { OUTSIDE } from './ground';
 import { widthOf } from './marks';
 import { random } from './random';
+import { medianGaps } from './roadmarks';
 import type { RoadIndex } from './roads';
 import type { Terrain } from './terrain';
-import type { MapData, Pt } from './types';
+import type { Crosswalk, MapData, Pt } from './types';
 import type { Walls } from './walls';
 
 /** street: 가로수, broad: 넓은 잎 나무, pine: 소나무, bush: 떨기나무, lamp: 가로등 */
@@ -63,20 +64,20 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
   const put = (kind: PlantKind, x: number, y: number, z: number, size: number, turn = r() * Math.PI * 2) =>
     cells.at(x, y)[kind].push({ x, y, z, size, turn, tone: r() });
 
-  const crossings = new Map<number, number[]>();
-  for (const c of map.crosswalks) crossings.set(c.road, [...(crossings.get(c.road) ?? []), c.s]);
+  const crossings = new Map<number, Crosswalk[]>();
+  for (const c of map.crosswalks) crossings.set(c.road, [...(crossings.get(c.road) ?? []), c]);
   for (const road of map.roads) {
     if (road.link || (road.cls !== 'secondary' && road.cls !== 'tertiary')) continue;
     const half = widthOf(road, map.laneWidth) / 2;
     const marks = crossings.get(road.id) ?? [];
     const clear = (s: number) =>
-      road.spans.every((p) => p.structure === 'ground' || s < p.from - 14 || s > p.to + 14) && marks.every((c) => Math.abs(c - s) > 4);
-    const row = (side: number, step: number, start: number, use: (x: number, y: number, heading: number) => void) => {
+      road.spans.every((p) => p.structure === 'ground' || s < p.from - 14 || s > p.to + 14) && marks.every((c) => Math.abs(c.s - s) > c.width / 2 + 2);
+    const row = (side: number, step: number, start: number, use: (x: number, y: number, heading: number, s: number) => void) => {
       for (let s = road.trim[0] + start; s < road.length - road.trim[1] - 4; s += step) {
         if (!clear(s)) continue;
         const { p, heading } = along(road.pts, s);
         if (Math.abs(p[2]) > 0.02) continue;
-        use(p[0] + Math.sin(heading) * side, p[1] - Math.cos(heading) * side, heading);
+        use(p[0] + Math.sin(heading) * side, p[1] - Math.cos(heading) * side, heading, s);
       }
     };
     for (const k of road.dual ? [1] : [-1, 1]) {
@@ -93,9 +94,10 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
     }
     // 중앙분리대의 떨기나무
     const gap = road.dual - half * 2;
+    const cuts = medianGaps(map, road);
     if (gap > 2.4) {
-      row(-half - gap / 2, 5, 9, (x, y) => {
-        if (roads.clearance(x, y, 1) >= 1) put('bush', x + r() - 0.5, y + r() - 0.5, 0, 0.7 + r() * 0.5);
+      row(-half - gap / 2, 5, 9, (x, y, _, s) => {
+        if (cuts.every(([a, b]) => s < a - 1.5 || s > b + 1.5) && roads.clearance(x, y, 1) >= 1) put('bush', x + r() - 0.5, y + r() - 0.5, 0, 0.7 + r() * 0.5);
       });
     }
   }

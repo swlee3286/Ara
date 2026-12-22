@@ -153,6 +153,10 @@ export function convert(xml: string, overrides: Overrides, extras: Extras = NO_E
   );
 
   clearRoads(scenery.buildings, roads, list);
+  // 어린이보호구역에서는 신호등 없는 횡단보도 앞에서 건너는 사람이 없어도 멈춰야 한다.
+  for (const line of shapes.stopLines) {
+    if (line.rule === 'yield' && roads[line.road].zones.some(([a, b]) => line.s > a && line.s < b)) line.rule = 'stop';
+  }
 
   const map: MapData = {
     version: 1,

@@ -190,7 +190,7 @@ export function planSignals(map: MapData): Signal[] {
   crosswalks.forEach((crosswalk, i) => {
     if (crosswalk.junction >= 0 || !crosswalk.signal) return;
     const entries = stopLines
-      .filter((l) => l.junction < 0 && l.road === crosswalk.road && Math.abs(l.s - crosswalk.s) < 8)
+      .filter((l) => l.junction < 0 && l.road === crosswalk.road && Math.abs(l.s - crosswalk.s) < 10)
       .map(({ road, dir }): Entry => ({ arm: -1, road, dir, lanes: map.roads[road].lanes[dir === 1 ? 0 : 1], through: [], left: [], ahead: -1 }));
     const crossings = new Map([[0, [crosswalk]]]);
     add(-1, entries, [{ go: entries.map((_, k) => k), arrow: [], walk: [] }, { go: [], arrow: [], walk: [0] }], crossings, false, i);

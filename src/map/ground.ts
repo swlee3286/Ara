@@ -3,20 +3,17 @@
  *
  * 모두 높이가 0인 한 평면이라 깊이로는 앞뒤를 가릴 수 없다. 아래에 깔릴 것부터 차례로 담는다.
  */
-import { along, dist, grow, slice } from './geom';
+import { along, grow, slice } from './geom';
 import { SUN } from './light';
-import { paintLines, sidewalkOf, widthOf } from './marks';
+import { sidewalkOf, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
+import { ASPHALT, paintGaps, paintMarks, paintRed } from './roadmarks';
 import type { StreamBed } from './streams';
-import { dashes, disc, outline, runs, strip, type StripStyle } from './strips';
+import { disc, isFlat, outline, runs, strip, type StripStyle } from './strips';
 import { LAYERS, type Layer } from './layers';
 import type { AreaKind, BuildingKind, MapData, Pt, Pt3, Road } from './types';
+import type { Writing } from './writing';
 
-export const PAINT: Record<'center' | 'lane', Rgb> = { center: rgb('#f0b62c'), lane: rgb('#f2f3f1') };
-export const PAINT_WIDTH = 0.15;
-export const DASH = { on: 3, off: 5 };
-
-export const ASPHALT = rgb('#6b6e73');
 const KERB = rgb('#c5c4bd');
 const SIDEWALK = rgb('#b9ae9f');
 const LAND = rgb('#a6ae86');
@@ -47,8 +44,6 @@ const LOTS: Partial<Record<BuildingKind, { wide: number; color: Rgb; layer: Laye
   factory: { wide: 8, color: rgb('#9b9b97'), layer: 'asphalt' },
 };
 
-export const isFlat = (a: Pt3, b: Pt3): boolean => Math.abs(a[2]) < 0.02 && Math.abs(b[2]) < 0.02;
-
 /** 지도 밖까지 이어지는 땅의 크기 */
 const FAR = 9000;
 /** 지도 밖으로 이어 그리는 도로의 길이 */
@@ -58,6 +53,8 @@ export interface Ground {
   mesh: MeshBuilder;
   /** 아래에서부터 쌓인 켜. 삼각형 번호가 어디까지인지와 얼마나 멀리까지 그릴지(m) */
   layers: { end: number; range: number }[];
+  /** 노면에 쓴 글자 */
+  writings: Writing[];
 }
 
 export function buildGround(map: MapData, beds: StreamBed[]): Ground {
@@ -150,33 +147,13 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
     for (const pts of parts) strip(mesh, pts, -half, half, surface);
     for (const p of ends) disc(mesh, p, half, surface);
   }
+  paintGaps(mesh, map);
   settle(1500);
-  for (const { road, kind, from, to, side } of paintLines(map)) {
-    const { pts } = map.roads[road];
-    for (const [a, b] of runs(pts, isFlat)) {
-      const [s0, s1] = [Math.max(a, from), Math.min(b, to)];
-      if (s1 - s0 < 0.2) continue;
-      paint(mesh, slice(pts, s0, s1), side, kind);
-    }
-  }
+  paintRed(mesh, map);
+  settle(700);
+  const writings = paintMarks(mesh, map);
   settle(460);
-  return { mesh, layers };
-}
-
-/** 노란 중앙선이나 흰 차선 하나를 그린다. */
-export function paint(mesh: MeshBuilder, pts: Pt3[], side: number, kind: 'center' | 'lane', lift = 0): void {
-  const style = { color: PAINT[kind], lift };
-  if (kind === 'center') {
-    strip(mesh, pts, side - PAINT_WIDTH / 2, side + PAINT_WIDTH / 2, style);
-    return;
-  }
-  const moved = pts.map((p, i): Pt3 => {
-    const a = pts[Math.max(0, i - 1)];
-    const b = pts[Math.min(pts.length - 1, i + 1)];
-    const len = dist(a, b) || 1;
-    return [p[0] + ((b[1] - a[1]) / len) * side, p[1] - ((b[0] - a[0]) / len) * side, p[2]];
-  });
-  dashes(mesh, moved, DASH.on, DASH.off, PAINT_WIDTH, style);
+  return { mesh, layers, writings };
 }
 
 /** 건물 그림자. 겹치는 곳이 두 번 어두워지지 않게 그리는 쪽에서 한 번만 칠한다. */

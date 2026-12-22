@@ -25,13 +25,13 @@ import { MeshBuilder, WHITE } from './mesh';
 import { SunShadow } from './shadow';
 import type { Shapes } from './shapes';
 import { Sheet } from './sheet';
-import { casterSkin, farShadeSkin, groundSkin, letterSkin, stainSkin, wallSkin } from './skin';
+import { casterSkin, farShadeSkin, groundSkin, letterSkin, OVERLAY, stainSkin, wallSkin } from './skin';
 import { bakeScenery, bakeSky, makeFarHills, makeSky } from './sky';
 import { paintTextures } from './textures';
 import type { Writing } from './writing';
 
 /** 종류마다 그리는 거리(m) */
-const RANGE = { cells: 1750, hills: 4200, small: 340, boards: 700, stains: 260, fine: 90, near: 260, far: 800 };
+const RANGE = { cells: 1750, hills: 4200, small: 340, boards: 700, stains: 260, fine: 90, near: 260, far: 800, words: 160 };
 /** 이보다 작은 글자(m)는 아주 가까울 때만 그린다. */
 const FINE = 0.24;
 /** 거울에는 이보다 먼 구역을 그리지 않는다. */
@@ -44,7 +44,7 @@ const STRIDE = 12;
  * 그리는 순서. 앞을 가리는 것부터 그리면 그 뒤에 숨은 것은 칠하지 않고 건너뛸 수 있다.
  * 그래서 건물, 나무, 땅, 산, 하늘 순서로 그리고 하늘은 끝까지 빈 자리에만 그린다.
  */
-const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, stains: 6, shade: 7, hills: 8, sky: 9, text: 10 };
+const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, words: 6, stains: 7, shade: 8, hills: 9, sky: 10, text: 11 };
 
 /** 화면의 점마다 남기는 표시(스텐실): 그늘을 칠한 땅, 파인 곳, 땅이 보이는 곳, 아직 안 칠한 땅 */
 const MARK = { shaded: 1, hole: 2, land: 4, bare: 8 };
@@ -135,7 +135,8 @@ export class World {
       this.addCells(cells, solid, range, ORDER.solid, (geometry) => shadow.add(new Mesh(geometry, back)));
     }
     this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
-    this.addWritings(shapes.writings, letters, letterSkin(light, letters.texture, letters.size));
+    const ink = (rest = {}) => letterSkin(light, letters.texture, letters.size, rest);
+    this.addWritings(shapes.writings, letters, { text: ink(), words: ink({ ...OVERLAY, ...onLand }) });
 
     this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
@@ -210,12 +211,14 @@ export class World {
     this.parts.push({ object, x, y, range, seen: false, close: false });
   }
 
-  private addWritings(writings: Writing[], letters: Letters, ink: Material): void {
-    const cells = new Cells<Record<'fine' | 'near' | 'far', Writing[]>>(() => ({ fine: [], near: [], far: [] }));
-    for (const w of writings) cells.at(w.p[0], w.p[1])[w.far ? 'far' : w.size < FINE ? 'fine' : 'near'].push(w);
+  /** words는 노면에 쓴 글자의 겉면 */
+  private addWritings(writings: Writing[], letters: Letters, ink: Record<'text' | 'words', Material>): void {
+    const cells = new Cells<Record<'fine' | 'near' | 'far' | 'words', Writing[]>>(() => ({ fine: [], near: [], far: [], words: [] }));
+    for (const w of writings) cells.at(w.p[0], w.p[1])[w.flat ? 'words' : w.far ? 'far' : w.size < FINE ? 'fine' : 'near'].push(w);
     for (const { x, y, value } of cells.map.values()) {
-      for (const kind of ['fine', 'near', 'far'] as const) {
-        if (value[kind].length) this.add(new Mesh(letters.build(value[kind]), ink), x, y, RANGE[kind], ORDER.text);
+      for (const kind of ['fine', 'near', 'far', 'words'] as const) {
+        const use = kind === 'words' ? kind : 'text';
+        if (value[kind].length) this.add(new Mesh(letters.build(value[kind]), ink[use]), x, y, RANGE[kind], ORDER[use]);
       }
     }
   }

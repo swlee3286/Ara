@@ -1,6 +1,6 @@
 /** 위에서 본 지도 그리기 */
 import { along, bezier, centroid, dist, offset, slice } from './geom';
-import { centerOf, paintLines, widthOf } from './marks';
+import { centerOf, laneArrows, paintLines, widthOf } from './marks';
 import type { AreaKind, BuildingKind, MapData, Pt, Road, TurnKind } from './types';
 import {
   AREA_COLORS,
@@ -74,6 +74,8 @@ export class MapPainter {
   private readonly tunnels = new Path2D();
   private readonly center = new Path2D();
   private readonly dashes = new Path2D();
+  private readonly solids = new Path2D();
+  private readonly openings = new Path2D();
   private readonly stops = new Path2D();
   private readonly zebras: { path: Path2D; width: number }[] = [];
   private readonly zones: Stroke[] = [];
@@ -113,7 +115,7 @@ export class MapPainter {
 
   /** 차선, 정지선, 횡단보도처럼 색 모드와 상관없는 것 */
   private markRoads(): void {
-    const { roads, lanes, turns, junctions, stopLines, crosswalks, laneWidth } = this.map;
+    const { roads, junctions, stopLines, crosswalks, laneWidth } = this.map;
     for (const j of junctions) {
       if (j.polygon.length < 3) continue;
       // 연결로 색이 본길을 덮지 않게 본길 가운데 가장 큰 도로의 색을 쓴다.
@@ -123,7 +125,8 @@ export class MapPainter {
       trace(this.group(this.polygons, cls), j.polygon, true);
     }
     for (const { road, kind, from, to, side } of paintLines(this.map)) {
-      trace(kind === 'center' ? this.center : this.dashes, offset(slice(roads[road].pts, from, to), side));
+      if (kind === 'edge') continue;
+      trace(this[({ center: 'center', lane: 'dashes', solid: 'solids', uturn: 'openings' } as const)[kind]], offset(slice(roads[road].pts, from, to), side));
     }
     for (const road of roads) {
       const half = widthOf(road, laneWidth) / 2;
@@ -156,23 +159,7 @@ export class MapPainter {
       const half = widthOf(road, laneWidth) / 2;
       this.zebras.push({ path: across(road, s, -half + 0.3, half - 0.3), width });
     }
-    const kinds = new Map<number, Set<TurnKind>>();
-    for (const t of turns) kinds.set(t.from, (kinds.get(t.from) ?? new Set()).add(t.kind));
-    const stopAt = new Map(stopLines.map((l) => [`${l.road}:${l.dir}`, l.s]));
-    for (const lane of lanes) {
-      const set = kinds.get(lane.id);
-      const road = roads[lane.road];
-      if (!set || road.shared || road.link || road.cls === 'residential' || road.cls === 'unclassified') continue;
-      const end = junctions[lane.dir === 1 ? road.to : road.from];
-      if (end.kind !== 'cross') continue;
-      const stop = stopAt.get(`${lane.road}:${lane.dir}`);
-      const length = road.length - road.trim[0] - road.trim[1];
-      const left = stop === undefined ? 2 : lane.dir === 1 ? road.length - road.trim[1] - stop : stop - road.trim[0];
-      const s = length - left - 7;
-      if (s < 4) continue;
-      const { p, heading } = along(lane.pts, s);
-      this.arrows.push({ p: [p[0], p[1]], heading, kinds: set });
-    }
+    for (const { p, heading, kinds, first } of laneArrows(this.map)) if (first) this.arrows.push({ p: [p[0], p[1]], heading, kinds });
   }
 
   private markTexts(): void {
@@ -328,8 +315,12 @@ export class MapPainter {
     ctx.stroke(this.center);
     ctx.strokeStyle = COLORS.paint;
     ctx.lineWidth = Math.max(0.15, 0.6 / k);
+    ctx.stroke(this.solids);
     ctx.setLineDash([3, 5]);
     ctx.stroke(this.dashes);
+    ctx.setLineDash([0.6, 0.6]);
+    ctx.lineWidth = Math.max(0.3, 0.8 / k);
+    ctx.stroke(this.openings);
     ctx.setLineDash([0.5, 0.5]);
     for (const { path, width } of this.zebras) {
       ctx.lineWidth = width;

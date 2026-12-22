@@ -16,9 +16,9 @@ import {
 } from '../../src/map/geom';
 import type { Crosswalk, Lane, Pt, Pt3, StopLine, Turn, TurnKind } from '../../src/map/types';
 import { edgeLength, halfWidth, outward, type Edge, type Graph, type Leg } from './graph';
-import { between, branchesOf, type Cluster, type Junctions, type Move } from './junctions';
+import { between, branchesOf, RANK, type Cluster, type Junctions, type Move } from './junctions';
 import type { OsmData } from './osm';
-import { CROSSING, LANE_WIDTH } from './rules';
+import { CROSSING, crossingWidths, LANE_WIDTH } from './rules';
 
 const DEG = Math.PI / 180;
 
@@ -493,44 +493,65 @@ function mappedCrossings(graph: Graph, osm: OsmData): MappedCrossing[] {
   return out;
 }
 
+/** 신호등 없는 교차로에서 일시정지 표지를 따라 들어오는 길. 작은 길에서 큰길로 나오는 쪽이 멈춘다. */
+function stoppingLegs(cluster: Cluster): Leg[] {
+  if (cluster.signal || cluster.roundabout || cluster.stop === false) return [];
+  const legs = cluster.legs.filter((leg) => !leg.edge.link);
+  const ranks = legs.map((leg) => RANK[leg.edge.cls]);
+  const best = Math.min(...ranks);
+  if (best > RANK.tertiary && !cluster.stop) return [];
+  // 모두 같은 등급인 곳은 overrides.json에서 정했을 때만 세우고, 그때는 모든 쪽이 멈춘다.
+  const same = ranks.every((r) => r === best);
+  return legs.filter((_, i) => ranks[i] > best || (same && cluster.stop));
+}
+
 function buildCrossings(j: Junctions, graph: Graph, osm: OsmData, trims: Trims, roadId: Map<Edge, number>) {
   const stopLines: StopLine[] = [];
   const crosswalks: Crosswalk[] = [];
   const mapped = mappedCrossings(graph, osm).filter((c) => roadId.has(c.edge));
-  const { gap, width, stopGap } = CROSSING;
+  const { gap, stopGap } = CROSSING;
+  const widthsOf = ({ lanes, dual }: Edge) => crossingWidths((lanes[0] + lanes[1]) * (dual ? 2 : 1));
 
   for (const cluster of j.clusters) {
     if (cluster.kind !== 'cross') continue;
-    for (const leg of cluster.legs) {
+    const stopping = stoppingLegs(cluster);
+    const sides = cluster.legs.map((leg) => {
       const { edge, end } = leg;
-      const road = roadId.get(edge)!;
       const length = edgeLength(edge);
-      const trim = trims.get(edge)![end];
-      const room = length - trims.get(edge)![0] - trims.get(edge)![1];
+      const [near, far] = [trims.get(edge)![end], length - trims.get(edge)![1 - end]];
       const fromEnd = (d: number) => (end === 0 ? d : length - d);
       const found = mapped.filter((c) => c.edge === edge && fromEnd(c.s) < Math.min(45, length / 2));
       for (const c of found) mapped.splice(mapped.indexOf(c), 1);
-      let line = trim + 1;
-      if (cluster.signal || found.length > 0) {
-        const wanted = found.length ? Math.min(...found.map((c) => fromEnd(c.s))) : 0;
-        const center = Math.max(wanted, trim + gap + width / 2);
-        // 교차로 사이가 너무 짧으면 횡단보도를 두지 않는다.
-        if (!edge.link && center + width / 2 + stopGap + 1 < trim + room) {
-          crosswalks.push({
-            road,
-            s: fromEnd(center),
-            width,
-            junction: cluster.id,
-            signal: cluster.signal !== null,
-            src: found.length ? 'osm' : 'rule',
-          });
-          line = center + width / 2 + stopGap;
-        }
-      }
+      const wanted = found.length ? Math.min(...found.map((c) => fromEnd(c.s))) : 0;
+      const centerOf = (width: number) => Math.max(wanted, near + gap + width / 2);
+      const fits = (center: number, width: number) => center + width / 2 + stopGap + 1 < far;
+      // 교차로 사이가 너무 짧으면 횡단보도를 두지 않는다.
+      const width = (cluster.signal || found.length) && !edge.link ? widthsOf(edge).find((w) => fits(centerOf(w), w)) : undefined;
+      return { leg, near, far, fromEnd, src: found.length ? ('osm' as const) : ('rule' as const), fits, width, center: width ? centerOf(width) : 0 };
+    });
+    // 중앙분리대가 있는 길에서는 들어오는 쪽과 나가는 쪽의 횡단보도가 한 줄로 이어지게 한다.
+    for (const arm of cluster.arms) {
+      const pair = sides.filter(({ leg, width }) => width && (leg === arm.in || leg === arm.out));
+      if (pair.length < 2) continue;
+      const out = pair.map(({ leg, fromEnd, center }) => {
+        const { p } = along(leg.edge.pts, fromEnd(center));
+        return p[0] * Math.cos(arm.angle) + p[1] * Math.sin(arm.angle);
+      });
+      const width = Math.min(pair[0].width!, pair[1].width!);
+      pair.forEach((side, i) => {
+        const center = side.center + Math.max(...out) - out[i];
+        if (side.fits(center, width)) Object.assign(side, { center, width });
+      });
+    }
+    for (const { leg, near, far, fromEnd, src, width, center } of sides) {
+      const { edge, end } = leg;
+      const road = roadId.get(edge)!;
+      if (width) crosswalks.push({ road, s: fromEnd(center), width, junction: cluster.id, signal: cluster.signal !== null, src });
       const entering = edge.lanes[end === 1 ? 0 : 1] > 0;
-      if (cluster.signal && entering) {
-        stopLines.push({ road, dir: end === 1 ? 1 : -1, s: fromEnd(Math.min(line, trim + room - 0.5)), junction: cluster.id });
-      }
+      const rule = cluster.signal ? 'signal' : stopping.includes(leg) ? 'stop' : width ? 'yield' : null;
+      if (!rule || !entering) continue;
+      const line = width ? center + width / 2 + stopGap : near + 1;
+      stopLines.push({ road, dir: end === 1 ? 1 : -1, s: fromEnd(Math.min(line, far - 0.5)), junction: cluster.id, rule });
     }
   }
 
@@ -545,14 +566,15 @@ function buildCrossings(j: Junctions, graph: Graph, osm: OsmData, trims: Trims, 
   for (const c of middle) {
     const length = edgeLength(c.edge);
     const [ta, tb] = trims.get(c.edge)!;
-    const side = width / 2 + stopGap + 1;
-    if (length - ta - tb < side * 2) continue;
-    const s = Math.min(length - tb - side, Math.max(ta + side, c.s));
+    const sideOf = (width: number) => width / 2 + stopGap + 1;
+    const width = widthsOf(c.edge).find((w) => length - ta - tb >= sideOf(w) * 2);
+    if (!width) continue;
+    const s = Math.min(length - tb - sideOf(width), Math.max(ta + sideOf(width), c.s));
     const road = roadId.get(c.edge)!;
     crosswalks.push({ road, s, width, junction: -1, signal: c.signal, src: mapped.includes(c) ? 'osm' : 'rule' });
-    if (!c.signal) continue;
-    if (c.edge.lanes[0]) stopLines.push({ road, dir: 1, s: s - width / 2 - stopGap, junction: -1 });
-    if (c.edge.lanes[1]) stopLines.push({ road, dir: -1, s: s + width / 2 + stopGap, junction: -1 });
+    const rule = c.signal ? 'signal' : 'yield';
+    if (c.edge.lanes[0]) stopLines.push({ road, dir: 1, s: s - width / 2 - stopGap, junction: -1, rule });
+    if (c.edge.lanes[1]) stopLines.push({ road, dir: -1, s: s + width / 2 + stopGap, junction: -1, rule });
   }
   return { stopLines, crosswalks };
 }

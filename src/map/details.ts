@@ -2,14 +2,14 @@
 import { CELL, Cells, meshCells } from './cells';
 import { along, dist, distToSegment, slice } from './geom';
 import { Grid } from './grid';
-import { isFlat } from './ground';
 import { LAYERS } from './layers';
 import { sidewalkOf, widthOf } from './marks';
 import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import type { Plants } from './plants';
 import { random } from './random';
+import { medianGaps } from './roadmarks';
 import type { RoadIndex } from './roads';
-import { runs, shifted, sideways, strip } from './strips';
+import { isFlat, runs, shifted, sideways, strip } from './strips';
 import type { MapData, Pt, Pt3, Road } from './types';
 
 const STONE = rgb('#cfcdc6');
@@ -58,6 +58,9 @@ export function buildKerbs(map: MapData, roads: RoadIndex, solids: Cells<MeshBui
   };
   for (const road of map.roads) {
     const half = widthOf(road, map.laneWidth) / 2;
+    // 횡단보도로 내려서는 곳은 연석을 낮춘다.
+    const walks = map.crosswalks.filter((c) => c.road === road.id).map((c) => [c.s - c.width / 2 - 0.2, c.s + c.width / 2 + 0.2]);
+    const gaps = medianGaps(map, road);
     for (const [from, to] of runs(road.pts, isFlat)) {
       const [start, end] = [Math.max(from, road.trim[0] + 0.6), Math.min(to, road.length - road.trim[1] - 0.6)];
       for (const side of [1, -1] as const) {
@@ -65,7 +68,10 @@ export function buildKerbs(map: MapData, roads: RoadIndex, solids: Cells<MeshBui
         for (let s = start; s <= end + 1.5; s += 1.5) {
           const { p, heading } = along(road.pts, Math.min(s, end));
           const w = (half + KERB.width + 0.12) * side;
-          const blocked = s > end || open([p[0] + Math.sin(heading) * w, p[1] - Math.cos(heading) * w]);
+          const blocked =
+            s > end ||
+            (side === -1 && road.dual ? gaps : walks).some(([a, b]) => s > a && s < b) ||
+            open([p[0] + Math.sin(heading) * w, p[1] - Math.cos(heading) * w]);
           if (!blocked && Number.isNaN(run)) run = s;
           const last = Math.min(s, end);
           if (!Number.isNaN(run) && (blocked || last - run >= PIECE)) {

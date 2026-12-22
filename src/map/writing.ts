@@ -23,6 +23,8 @@ export interface Writing {
   far?: boolean;
   /** 위에서 아래로 쓴다. 이때 width는 쓰지 않는다. */
   down?: boolean;
+  /** 노면에 눕혀 쓴다. 달리면서 읽도록 앞뒤로 길게 늘인다. */
+  flat?: boolean;
 }
 
 /** 세로로 쓸 때 글자 하나가 차지하는 높이(글자 높이의 배) */

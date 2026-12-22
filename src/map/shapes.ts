@@ -64,11 +64,13 @@ export function buildShapes(map: MapData): Shapes {
   const low = writings.filter((w) => w.p[2] < 4).map((w): Pt => [w.p[0], w.p[1]]);
   placePlants(map, roads, terrain, plants, walls, low);
   buildKerbs(map, roads, small);
+  const ground = buildGround(map, beds);
+  writings.push(...ground.writings);
   return {
     roads,
     terrain,
     walls,
-    ground: buildGround(map, beds),
+    ground,
     shadows: buildShadows(map),
     openings,
     cells,

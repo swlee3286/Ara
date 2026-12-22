@@ -9,6 +9,8 @@ export interface JunctionOverride {
   이름?: string;
   신호등?: boolean;
   유턴?: boolean;
+  /** 신호등이 없는 교차로에서 작은 길에 일시정지 표지를 세울지 */
+  일시정지?: boolean;
   /** 한 교차로로 묶을 다른 교차로 번호 */
   묶기?: string[];
 }
@@ -32,6 +34,7 @@ const JUNCTION_KEYS: Record<string, (v: unknown) => boolean> = {
   이름: (v) => typeof v === 'string' && v !== '',
   신호등: flag,
   유턴: flag,
+  일시정지: flag,
   묶기: (v) => Array.isArray(v) && v.every((id) => typeof id === 'string'),
 };
 

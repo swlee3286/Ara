@@ -1,13 +1,13 @@
 /** 지하차도, 터널, 다리, 개울 둑처럼 평평하지 않은 것 */
 import type { Cells } from './cells';
 import { along, dist, distToSegment, slice } from './geom';
-import { ASPHALT, isFlat, paint } from './ground';
 import { LAYERS, type Layer } from './layers';
 import { paintLines, sidewalkOf, widthOf, type PaintLine } from './marks';
 import { MeshBuilder, rgb, shade, type Rgb } from './mesh';
+import { ASPHALT, paint } from './roadmarks';
 import { isSunk, type Piece, type RoadIndex } from './roads';
 import type { StreamBed } from './streams';
-import { finer, runs, shifted, sideways, strip } from './strips';
+import { finer, isFlat, runs, shifted, sideways, strip } from './strips';
 import { COVER } from './terrain';
 import type { MapData, Pt, Pt3, Road, Span } from './types';
 import type { Walls } from './walls';
@@ -135,7 +135,7 @@ function surface(map: MapData, road: Road, lines: PaintLine[], cells: Cells<Mesh
     const b = to >= road.length - 0.1 && joined(road.to) ? road.length : Math.min(to, line.to);
     if (b - a < 0.2) continue;
     const part = slice(road.pts, a, b);
-    paint(cells.at(part[0][0], part[0][1]), part, line.side, line.kind, 0.02);
+    paint(cells.at(part[0][0], part[0][1]), part, line, 0.02);
   }
 }
 

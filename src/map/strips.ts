@@ -92,6 +92,8 @@ export function dashes(mesh: MeshBuilder, pts: readonly Pt3[], on: number, off: 
   }
 }
 
+export const isFlat = (a: Pt3, b: Pt3): boolean => Math.abs(a[2]) < 0.02 && Math.abs(b[2]) < 0.02;
+
 /** 높이가 조건에 맞는 토막만 골라낸다. 토막은 도로 시작점에서 잰 거리로 돌려준다. */
 export function runs(pts: readonly Pt3[], test: (a: Pt3, b: Pt3) => boolean): [from: number, to: number][] {
   const out: [number, number][] = [];

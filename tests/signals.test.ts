@@ -166,7 +166,7 @@ describe('신호 순서', () => {
   });
 
   it('정지선이 있는 신호 방향마다 신호등이 하나씩 있다', () => {
-    const lines = map.stopLines.map((l) => `${l.junction} ${l.road} ${l.dir}`).sort();
+    const lines = map.stopLines.filter((l) => l.rule === 'signal').map((l) => `${l.junction} ${l.road} ${l.dir}`).sort();
     const heads = signals.flatMap((s) => s.approaches.map((a) => `${s.junction} ${a.road} ${a.dir}`)).sort();
     expect(heads).toEqual(lines);
     const ids = signals.flatMap((s) => s.approaches.map((a) => a.id)).sort((a, b) => a - b);

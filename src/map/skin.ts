@@ -1,9 +1,12 @@
 /** 벽, 땅, 글자의 겉면 */
-import { BackSide, CustomBlending, DoubleSide, MeshBasicMaterial, ShaderMaterial, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
+import { BackSide, CustomBlending, DoubleSide, MeshBasicMaterial, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
 import { layerIndex } from './layers';
 import { BRIGHT, daylit, glsl, REACH, sunDirection, type Light } from './light';
 import { LAYER, PAINT } from './mesh';
 import type { Textures } from './textures';
+
+/** 땅 위에 덧그리는 것. 땅에서 이미 가려진 곳을 표시해 두었으므로 깊이를 견주지 않는다. 투명한 것으로 치면 맨 나중에 그려져 그늘이 지지 않는다. */
+export const OVERLAY = { transparent: false, depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const;
 
 /** 이미 칠한 색에 곱해서 어둡게 한다. */
 const MULTIPLY = { depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor } as const;
@@ -90,10 +93,11 @@ export const plainSkin = (light: Light, vertex: { vertexHead: string; vertexBody
   });
 
 /** 벽이나 판에 쓴 글자. 크게 볼 때는 가장자리를 또렷하게, 작게 볼 때는 부드럽게 한다. */
-export const letterSkin = (light: Light, map: Texture, { width, height }: { width: number; height: number }): Material =>
+export const letterSkin = (light: Light, map: Texture, { width, height }: { width: number; height: number }, rest: ShaderMaterialParameters = {}): Material =>
   daylit(light, {
     transparent: true,
     depthWrite: false,
+    ...rest,
     uniforms: { map: { value: map } },
     vertexHead: 'varying vec2 vUv;',
     vertexBody: 'vUv = uv;',

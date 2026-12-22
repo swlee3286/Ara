@@ -64,6 +64,8 @@ export interface Cluster {
   parent: Cluster | null;
   slips: Slip[];
   signal: Source | null;
+  /** overrides.json에서 정한 일시정지 표지 */
+  stop: boolean | undefined;
   name: string;
   named: boolean;
   moves: Move[];
@@ -85,7 +87,7 @@ export interface Junctions {
 const DEG = Math.PI / 180;
 export const between = (a: number, b: number): number => Math.abs(wrapAngle(a - b));
 const major = (cls: RoadClass): boolean => cls === 'secondary' || cls === 'tertiary';
-const RANK: Record<RoadClass, number> = { secondary: 0, tertiary: 1, unclassified: 2, residential: 3 };
+export const RANK: Record<RoadClass, number> = { secondary: 0, tertiary: 1, unclassified: 2, residential: 3 };
 
 /** 갈림길에서 곧게 이어지는 큰길 두 갈래 */
 function mainPair(node: Node): [Leg, Leg] {
@@ -221,6 +223,7 @@ function groupNodes(graph: Graph, overrides: Overrides): Junctions {
       parent: null,
       slips: [],
       signal: null,
+      stop: undefined,
       name: '',
       named: false,
       moves: [],
@@ -427,9 +430,9 @@ function placeSignals(j: Junctions, graph: Graph, osm: OsmData, overrides: Overr
     if (isBig(cluster) && hasConflict(cluster)) cluster.signal = 'rule';
   }
   for (const [id, o] of Object.entries(overrides.교차로)) {
-    if (o.신호등 === undefined) continue;
     const cluster = j.clusters.find((c) => c.nodes.some((n) => n.key === id))!;
-    cluster.signal = o.신호등 ? 'override' : null;
+    if (o.신호등 !== undefined) cluster.signal = o.신호등 ? 'override' : null;
+    cluster.stop = o.일시정지 ?? cluster.stop;
   }
 }
 

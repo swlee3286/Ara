@@ -91,13 +91,17 @@ export class Letters {
     const index = new (count * 4 > 65535 ? Uint32Array : Uint16Array)(count * 6);
     let n = 0;
     /** 가운데가 벽 위의 (x, z)이고 반쪽 크기가 (w, h)인 글자 하나 */
-    const letter = ({ p, right, color: ink }: Writing, spot: Spot, x: number, z: number, w: number, h: number) => {
+    const letter = ({ p, right, color: ink, flat }: Writing, spot: Spot, x: number, z: number, w: number, h: number) => {
       const [rx, ry] = [Math.cos(right), Math.sin(right)];
+      // 글자의 위쪽. 노면 글자는 달리는 방향이 위쪽이다.
+      const up = flat ? [-ry, rx, 0] : [0, 0, 1];
+      const face = flat ? [0, 0, 127, 0] : [ry * 127, -rx * 127, 0, 0];
       const paint = pack(ink);
       CORNERS.forEach(([i, j], k) => {
         const v = n * 4 + k;
-        position.set([p[0] + rx * (x + w * i), p[1] + ry * (x + w * i), p[2] + z + h * j], v * 3);
-        normal.set([ry * 127, -rx * 127, 0, 0], v * 4);
+        const [side, rise] = [x + w * i, z + h * j];
+        position.set([p[0] + rx * side + up[0] * rise, p[1] + ry * side + up[1] * rise, p[2] + up[2] * rise], v * 3);
+        normal.set(face, v * 4);
         uv.set([(i < 0 ? spot.u0 : spot.u1) * 65535, (j < 0 ? spot.v0 : spot.v1) * 65535], v * 2);
         color.set(paint, v * 4);
       });
@@ -116,7 +120,7 @@ export class Letters {
       const total = spots.reduce((sum, s) => sum + (s?.advance ?? SPACE), 0) * size;
       // 자리가 좁으면 폭을 먼저 줄이고, 높이는 조금 덜 줄인다.
       const k = Math.min(1, width / total);
-      const tall = Math.min(1, k * 1.25);
+      const tall = writing.flat ? 1 : Math.min(1, k * 1.25);
       let at = (-total * k) / 2;
       for (const spot of spots) {
         const step = (spot?.advance ?? SPACE) * size * k;

@@ -46,7 +46,9 @@ export const CLUSTER = {
 };
 
 /** 정지선과 횡단보도. 교차로 모서리에서 바깥쪽으로 순서대로 잰다. */
-export const CROSSING = { gap: 1, width: 4, stopGap: 2.5 };
+export const CROSSING = { gap: 1, stopGap: 2.5 };
+/** 횡단보도 폭(m). 위성사진에서 재어 보니 차로가 많은 길일수록 넓다. 앞의 것이 놓일 자리가 없으면 다음 것을 쓴다. */
+export const crossingWidths = (lanes: number): number[] => (lanes >= 6 ? [8, 6, 4] : lanes >= 4 ? [6, 4] : [4]);
 
 /** 지하차도와 고가도로가 다른 도로와 엇갈리는 곳의 높이 차이와 오르막 기울기 */
 export const HEIGHT = { clearance: 5.5, grade: 0.06 };

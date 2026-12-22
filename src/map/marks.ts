@@ -1,6 +1,6 @@
 /** 도로 폭과 노면 선의 위치. 위에서 본 지도와 3D 화면이 함께 쓴다. */
 import { along } from './geom';
-import type { Crosswalk, MapData, Pt3, Road } from './types';
+import type { Crosswalk, MapData, Pt3, Road, TurnKind } from './types';
 
 export const widthOf = ({ shared, lanes }: Road, laneWidth: number): number =>
   (shared ? 1 : lanes[0] + lanes[1]) * laneWidth;
@@ -25,18 +25,43 @@ export function crossingEnds({ roads, laneWidth }: Pick<MapData, 'roads' | 'lane
 
 export interface PaintLine {
   road: number;
-  /** center: 노란 중앙선, lane: 흰 차선 */
-  kind: 'center' | 'lane';
+  /** center: 노란 중앙선, lane: 흰 점선, solid: 차로를 바꾸면 안 되는 곳의 흰 실선, edge: 길가의 노란 선, uturn: 유턴할 수 있는 곳의 흰 점선 */
+  kind: 'center' | 'lane' | 'solid' | 'edge' | 'uturn';
   from: number;
   to: number;
   /** 도로 가운데 선에서 떨어진 거리(오른쪽 +) */
   side: number;
 }
 
-/** 중앙선과 차선. 교차로 쪽 정지선이나 횡단보도 앞까지만 그린다. */
+/** 정지선 앞에서 차로를 바꾸지 못하게 실선으로 그리는 길이(m) */
+const SOLID: Record<Road['cls'], number> = { secondary: 40, tertiary: 30, residential: 15, unclassified: 15 };
+/** 유턴할 수 있는 구간의 길이와 정지선에서 떨어진 거리(m) */
+export const UTURN = { length: 20, gap: 3 };
+
+/** 유턴할 수 있는 방향마다 중앙선이 열리는 구간 */
+export function uturnZones({ roads, lanes, turns, stopLines }: MapData): { road: number; dir: 1 | -1; from: number; to: number }[] {
+  const seen = new Set<string>();
+  return turns.flatMap(({ kind, from }) => {
+    const { road, dir } = lanes[from];
+    const line = stopLines.find((l) => l.road === road && l.dir === dir && l.junction >= 0);
+    if (kind !== 'uturn' || !line || seen.has(`${road}:${dir}`)) return [];
+    seen.add(`${road}:${dir}`);
+    const near = line.s - dir * UTURN.gap;
+    const far = near - dir * Math.min(UTURN.length, roads[road].length * 0.35);
+    return [{ road, dir, from: Math.min(near, far), to: Math.max(near, far) }];
+  });
+}
+
+type Range = [from: number, to: number];
+
+/** 구간들에서 [a, b]를 도려낸다. */
+const without = (list: Range[], a: number, b: number): Range[] =>
+  list.flatMap(([from, to]): Range[] => (b <= from || a >= to ? [[from, to]] : [[from, a], [b, to]].filter(([x, y]) => y - x > 0.2) as Range[]));
+
+/** 노면의 선. 교차로 쪽 정지선이나 횡단보도 앞까지만 그린다. */
 export function paintLines(map: MapData): PaintLine[] {
   const { roads, lanes, turns, junctions, stopLines, crosswalks, laneWidth } = map;
-  const paint = roads.map(({ trim, length }): [number, number] => [trim[0], length - trim[1]]);
+  const paint = roads.map(({ trim, length }): Range => [trim[0], length - trim[1]]);
   const cut = (id: number, junction: number, s: number, margin: number) => {
     if (junction < 0) return;
     const { from, to, length } = roads[id];
@@ -55,23 +80,87 @@ export function paintLines(map: MapData): PaintLine[] {
   }
   for (const c of crosswalks) cut(c.road, c.junction, c.s, c.width / 2 + 0.6);
   for (const l of stopLines) cut(l.road, l.junction, l.s, 0);
+  const zones = uturnZones(map);
 
   const out: PaintLine[] = [];
   for (const road of roads) {
-    const [from, end] = paint[road.id];
-    const to = Math.max(from + 0.1, end);
+    const own = stopLines.filter((l) => l.road === road.id);
+    const walks = crosswalks.filter((c) => c.road === road.id);
+    let parts: Range[] = [[paint[road.id][0], Math.max(paint[road.id][0] + 0.1, paint[road.id][1])]];
+    // 도로 중간의 횡단보도에서는 정지선에서 정지선까지 비운다.
+    for (const c of walks.filter((c) => c.junction < 0)) {
+      const [a, b] = [1, -1].map((dir) => own.find((l) => l.junction < 0 && l.dir === dir && Math.abs(l.s - c.s) < 10)?.s ?? c.s - dir * (c.width / 2 + 0.6));
+      parts = without(parts, a, b);
+    }
     const [f, b] = road.lanes;
     const half = widthOf(road, laneWidth) / 2;
-    const add = (kind: PaintLine['kind'], side: number) => out.push({ road: road.id, kind, from, to, side });
-    if (f && b && !road.shared) {
-      const c = centerOf(road, laneWidth);
-      if (f + b > 2) {
-        add('center', c - 0.2);
-        add('center', c + 0.2);
-      } else add('center', c);
-    } else if (road.dual) add('center', -half + 0.25);
+    const add = (kind: PaintLine['kind'], [from, to]: Range, side: number) => to - from > 0.2 && out.push({ road: road.id, kind, from, to, side });
+    const center = centerOf(road, laneWidth);
+    const middle = f && b && !road.shared ? (f + b > 2 ? [center - 0.2, center + 0.2] : [center]) : road.dual ? [-half + 0.25] : [];
+    let closed = parts;
+    for (const z of zones.filter((z) => z.road === road.id)) {
+      closed = without(closed, z.from, z.to);
+      add('uturn', [z.from, z.to], f && b ? center : -half + 0.25);
+    }
+    for (const side of middle) for (const part of closed) add('center', part, side);
+    if (!road.link && (road.cls === 'secondary' || road.cls === 'tertiary')) {
+      let edges: Range[] = [[road.trim[0], road.length - road.trim[1]]];
+      for (const c of walks) edges = without(edges, c.s - c.width / 2 - 0.4, c.s + c.width / 2 + 0.4);
+      for (const side of road.dual ? [half - 0.3] : [-half + 0.3, half - 0.3]) for (const part of edges) add('edge', part, side);
+    }
     if (road.shared) continue;
-    for (let i = 1; i < f + b; i++) if (!(f && b) || i !== b) add('lane', -half + i * laneWidth);
+    for (let i = 1; i < f + b; i++) {
+      if (f && b && i === b) continue;
+      const side = -half + i * laneWidth;
+      const dir = i > b ? 1 : -1;
+      for (const [from, to] of parts) {
+        // 정지선으로 다가가는 쪽 끝
+        const end = dir === 1 ? to : from;
+        const stops = own.some((l) => l.dir === dir && Math.abs(l.s - end) < 0.3);
+        const solid = stops ? Math.min(SOLID[road.cls], (to - from) / 2) : 0;
+        add('solid', dir === 1 ? [to - solid, to] : [from, from + solid], side);
+        add('lane', dir === 1 ? [from, to - solid] : [from + solid, to], side);
+      }
+    }
   }
   return out;
+}
+
+export interface LaneArrow {
+  road: number;
+  dir: 1 | -1;
+  /** 도로 시작점에서 잰 위치 */
+  s: number;
+  p: Pt3;
+  heading: number;
+  kinds: Set<TurnKind>;
+  /** 정지선에 가장 가까운 화살표 */
+  first: boolean;
+}
+
+/** 차로마다 갈 수 있는 방향을 알려 주는 화살표의 자리. 정지선 뒤 7m부터 놓는다. */
+export function laneArrows({ roads, lanes, turns, junctions, stopLines }: MapData): LaneArrow[] {
+  const kinds = new Map<number, Set<TurnKind>>();
+  for (const t of turns) kinds.set(t.from, (kinds.get(t.from) ?? new Set()).add(t.kind));
+  const stopAt = new Map(stopLines.filter((l) => l.junction >= 0).map((l) => [`${l.road}:${l.dir}`, l.s]));
+  return lanes.flatMap((lane) => {
+    const set = kinds.get(lane.id);
+    const road = roads[lane.road];
+    if (!set || road.shared || road.link || road.cls === 'residential' || road.cls === 'unclassified') return [];
+    if (junctions[lane.dir === 1 ? road.to : road.from].kind !== 'cross') return [];
+    const stop = stopAt.get(`${lane.road}:${lane.dir}`);
+    const length = road.length - road.trim[0] - road.trim[1];
+    const left = stop === undefined ? 2 : lane.dir === 1 ? road.length - road.trim[1] - stop : stop - road.trim[0];
+    return [7, 37, 67]
+      .map((back) => length - left - back)
+      .filter((s, i) => s > (i ? 30 : 4))
+      .map((s, i): LaneArrow => ({
+        road: road.id,
+        dir: lane.dir,
+        s: lane.dir === 1 ? road.trim[0] + s : road.length - road.trim[1] - s,
+        ...along(lane.pts, s),
+        kinds: set,
+        first: i === 0,
+      }));
+  });
 }
