@@ -3,7 +3,7 @@ import mapText from '../map.json?raw';
 import type { Pose } from './car/car';
 import { Starts, type Start } from './car/start';
 import type { MapData } from './map/types';
-import { buildShapes } from './map/world';
+import { buildShapes } from './map/shapes';
 import { find } from './ui/dom';
 import { Drive } from './ui/drive';
 import { Menu } from './ui/menu';
@@ -44,8 +44,7 @@ async function main(): Promise<void> {
   let started = false;
   let drive: Drive;
   try {
-    const fine = location.hash === '#fine';
-    drive = new Drive(find('#view'), buildShapes(map, fine), () => escape(), fine);
+    drive = new Drive(find('#view'), buildShapes(map), () => escape());
   } catch (error) {
     console.error(error);
     loading.textContent = '이 브라우저에서는 3D 화면을 그릴 수 없어요. 크롬이나 엣지 최신 버전으로 열어 주세요.';

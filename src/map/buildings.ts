@@ -1,6 +1,6 @@
 /** 건물 세우기: 지도의 모양을 층수만큼 올리고 종류에 맞는 벽과 지붕을 붙인다. */
 import type { Cells } from './cells';
-import { isStorefront, signBand } from './fine/extras';
+import { isStorefront, signBand } from './details';
 import { centroid, dist, insidePolygon, signedArea } from './geom';
 import { LAYERS, type Layer } from './layers';
 import { blend, rgb, shade, type MeshBuilder, type Rgb } from './mesh';
@@ -158,8 +158,8 @@ export function sitesOf(map: MapData): Site[] {
   });
 }
 
-/** fine을 주면 고운 화면에서만 보이는 것(앞으로 나온 간판)을 따로 담는다. */
-export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, walls: Walls, fine?: Cells<MeshBuilder>): Writing[] {
+/** small에는 멀리서는 보이지 않는 것(앞으로 나온 간판)을 따로 담는다. */
+export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<MeshBuilder>, small: Cells<MeshBuilder>, walls: Walls): Writing[] {
   const writings: Writing[] = [];
   sites.forEach((site, i) => {
     const { building, ring } = site;
@@ -192,7 +192,7 @@ export function buildBuildings(sites: Site[], roads: RoadIndex, cells: Cells<Mes
         if (length < LAYERS[upper][0] * 0.4) upper = 'blank';
         const lower: Layer = upper === 'blank' ? 'blank' : building.kind === 'shop' && upper === look.back ? look.back : look.base;
         face(mesh, a, b, 0, base, lower, soft, look.wall);
-        if (fine && isStorefront(lower)) signBand(fine.at(c[0], c[1]), a, b, n, lower, look.wall, Math.max(1, Math.round(length / LAYERS[lower][0])));
+        if (isStorefront(lower)) signBand(small.at(c[0], c[1]), a, b, n, lower, look.wall, Math.max(1, Math.round(length / LAYERS[lower][0])));
         if (height > base + 0.1) face(mesh, a, b, base, height, upper, look.wall, look.wall, base);
         if (parapet) face(mesh, a, b, height, height + parapet, 'concrete', look.accent, look.accent);
         if (end && building.kind === 'apartment' && length > 6) sideWall(writings, site, a, b, n, look);

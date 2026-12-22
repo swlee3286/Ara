@@ -39,5 +39,8 @@ export const LAYERS = {
 export type Layer = keyof typeof LAYERS;
 export const LAYER_NAMES = Object.keys(LAYERS) as Layer[];
 
+/** 땅에 까는 무늬. 목록의 맨 앞에 모여 있어 번호가 같다. */
+export const GROUND_LAYERS = LAYER_NAMES.slice(0, LAYER_NAMES.indexOf('water') + 1);
+
 const INDEX = new Map(LAYER_NAMES.map((name, i) => [name, i]));
 export const layerIndex = (layer: Layer): number => INDEX.get(layer)!;

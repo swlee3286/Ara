@@ -4,14 +4,12 @@ import { Car, WHEELBASE, type Pose } from '../car/car';
 import { Keys, type Press } from '../car/keys';
 import { Surface } from '../car/surface';
 import { Letters } from '../map/letters';
+import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
-import { bakeLight } from '../map/fine/light';
-import { paintFine } from '../map/fine/paint';
-import { paintTextures } from '../map/textures';
-import { World, type Shapes } from '../map/world';
+import { World } from '../map/world';
 import { Cockpit, EYE, GAZE } from './cockpit';
 import { Hud } from './hud';
-import { aim, Mirrors } from './mirrors';
+import { aim, inFront, Mirrors } from './mirrors';
 import { Quality } from './quality';
 
 const degrees = Math.PI / 180;
@@ -54,25 +52,20 @@ export class Drive {
     private readonly shapes: Shapes,
     /** Esc를 눌렀을 때 */
     onPause: () => void,
-    /** 고운 화면. 그리는 일이 두 배쯤 많다. */
-    fine = false,
   ) {
-    this.renderer = new WebGLRenderer({ canvas, antialias: true, stencil: true, powerPreference: 'high-performance' });
+    const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
+    this.renderer = new WebGLRenderer({ canvas, context });
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
     const letters = new Letters(shapes.writings.map((w) => w.text), sharp);
-    this.renderer.shadowMap.enabled = fine;
-    if (fine) {
-      const textures = paintFine(sharp);
-      this.world = new World(shapes, textures.color, letters, { textures, light: bakeLight(this.renderer), sharp });
-    } else this.world = new World(shapes, paintTextures(sharp), letters);
+    this.world = new World(this.renderer, shapes, letters, sharp);
     this.cockpit = new Cockpit(this.mirrors.textures);
     this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls));
     this.keys = new Keys((press) => (press.do === 'pause' ? onPause() : this.press(press)));
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    this.world.warm(this.renderer, this.outer);
+    this.world.warm(this.outer);
     requestAnimationFrame(this.frame);
   }
 
@@ -117,11 +110,11 @@ export class Drive {
   }
 
   private resize(): void {
-    const { scale, range } = this.quality.now;
+    const { scale, ...detail } = this.quality.now;
     const [w, h] = [Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)];
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1) * scale);
     this.renderer.setSize(w, h, false);
-    this.world.range = range;
+    this.world.tune(detail);
     // 창이 넓을 때는 좌우로 보이는 넓이를, 좁을 때는 위아래로 보이는 넓이를 지킨다.
     const aspect = w / h;
     const tall = 2 * Math.atan(Math.tan(WIDE / 2) / Math.max(1.45, aspect));
@@ -199,9 +192,7 @@ export class Drive {
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.mirrors.draw(renderer, this.world, at, body, car.heading, this.stale);
     renderer.clear();
-    renderer.render(this.world.scene, outer);
-    renderer.clearDepth();
-    renderer.render(this.cockpit.scene, inner);
+    inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
     this.stale = false;
   }
 

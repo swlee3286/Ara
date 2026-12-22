@@ -5,8 +5,8 @@ import {
   CanvasTexture,
   LinearFilter,
   LinearMipmapLinearFilter,
-  MeshBasicMaterial,
   SRGBColorSpace,
+  type Texture,
 } from 'three';
 import { DOWN_STEP, type Writing } from './writing';
 
@@ -28,7 +28,8 @@ interface Spot {
 }
 
 export class Letters {
-  readonly material: MeshBasicMaterial;
+  readonly texture: Texture;
+  readonly size: { width: number; height: number };
   private readonly spots = new Map<string, Spot>();
 
   constructor(texts: Iterable<string>, anisotropy: number) {
@@ -58,22 +59,13 @@ export class Letters {
     map.minFilter = LinearMipmapLinearFilter;
     map.magFilter = LinearFilter;
     map.anisotropy = anisotropy;
-    this.material = new MeshBasicMaterial({ map, vertexColors: true, transparent: true, depthWrite: false });
-    // 크게 볼 때는 가장자리를 또렷하게, 작게 볼 때는 부드럽게 한다.
-    this.material.onBeforeCompile = (shader) => {
-      shader.fragmentShader = shader.fragmentShader.replace(
-        '#include <map_fragment>',
-        `float ink = texture2D(map, vMapUv).a;
-        vec2 grain = fwidth(vMapUv * vec2(${canvas.width}.0, ${canvas.height}.0));
-        float sharp = clamp((ink - 0.5) / max(fwidth(ink), 0.004) + 0.5, 0.0, 1.0);
-        diffuseColor.a *= mix(sharp, ink, clamp(max(grain.x, grain.y) * 1.4 - 0.4, 0.0, 1.0));
-        if (diffuseColor.a < 0.02) discard;`,
-      );
-    };
+    this.texture = map;
+    this.size = { width: canvas.width, height: canvas.height };
   }
 
   build(writings: readonly Writing[]): BufferGeometry {
     const position: number[] = [];
+    const normal: number[] = [];
     const uv: number[] = [];
     const color: number[] = [];
     const index: number[] = [];
@@ -83,6 +75,7 @@ export class Letters {
       const base = position.length / 3;
       for (const [i, j] of [[-1, -1], [1, -1], [1, 1], [-1, 1]]) {
         position.push(p[0] + rx * (x + w * i), p[1] + ry * (x + w * i), p[2] + z + h * j);
+        normal.push(ry, -rx, 0);
         color.push(ink[0], ink[1], ink[2]);
       }
       uv.push(spot.u0, spot.v0, spot.u1, spot.v0, spot.u1, spot.v1, spot.u0, spot.v1);
@@ -110,6 +103,7 @@ export class Letters {
     }
     const geometry = new BufferGeometry();
     geometry.setAttribute('position', new BufferAttribute(new Float32Array(position), 3));
+    geometry.setAttribute('normal', new BufferAttribute(new Float32Array(normal), 3));
     geometry.setAttribute('uv', new BufferAttribute(new Float32Array(uv), 2));
     geometry.setAttribute('color', new BufferAttribute(new Float32Array(color), 3));
     geometry.setIndex(index);

@@ -1,4 +1,5 @@
 /** 느린 컴퓨터에서는 화면을 조금 거칠게 그려 끊기지 않게 한다. */
+import type { Detail } from '../map/world';
 
 /** 화면 한 장에 걸리는 시간이 이보다 길면 낮추고, 짧으면 다시 높인다(1000분의 1초). */
 const SLOW = 27;
@@ -6,13 +7,13 @@ const FAST = 18.5;
 /** 화면 40장마다 한 번씩 판단한다. */
 const WINDOW = 40;
 
-/** 단계마다의 해상도(화면 크기의 배)와 풍경을 그리는 거리의 배 */
-const LEVELS = [
-  { scale: 1, range: 1 },
-  { scale: 0.86, range: 1 },
-  { scale: 0.74, range: 0.85 },
-  { scale: 0.62, range: 0.7 },
-  { scale: 0.5, range: 0.55 },
+/** 단계마다의 해상도(화면 크기의 배)와 얼마나 자세히 그릴지 */
+const LEVELS: ({ scale: number } & Detail)[] = [
+  { scale: 1, range: 1, leaves: 1, shadow: 4096 },
+  { scale: 0.88, range: 1, leaves: 0.7, shadow: 2048 },
+  { scale: 0.76, range: 0.85, leaves: 0.5, shadow: 2048 },
+  { scale: 0.64, range: 0.7, leaves: 0.3, shadow: 2048 },
+  { scale: 0.5, range: 0.55, leaves: 0.2, shadow: 1024 },
 ];
 
 export class Quality {

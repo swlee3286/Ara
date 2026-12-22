@@ -2,7 +2,7 @@
 import { DirectionalLight, HemisphereLight, Mesh, MeshLambertMaterial, Scene, Vector3, type BufferGeometry } from 'three';
 import { BODY } from '../car/car';
 import { MeshBuilder, rgb } from '../map/mesh';
-import { sunDirection } from '../map/sky';
+import { sunDirection } from '../map/light';
 
 const PAINT = rgb('#c3ced8');
 const GLASS = rgb('#2c343c');

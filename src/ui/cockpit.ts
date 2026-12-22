@@ -23,7 +23,7 @@ import {
 } from 'three';
 import type { Side } from '../car/car';
 import { MeshBuilder, rgb, shade, type Rgb } from '../map/mesh';
-import { sunDirection } from '../map/sky';
+import { sunDirection } from '../map/light';
 import { Cluster, type Dials } from './cluster';
 
 const degrees = Math.PI / 180;

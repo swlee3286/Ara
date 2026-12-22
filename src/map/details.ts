@@ -1,27 +1,21 @@
-/** 고운 화면에서만 더하는 것: 솟은 연석, 앞으로 나온 가게 간판, 벽 아래와 길가의 때, 맨홀 */
-import { CELL, Cells, meshCells } from '../cells';
-import { along, dist, distToSegment, slice } from '../geom';
-import { Grid } from '../grid';
-import { isFlat, sidewalkOf } from '../ground';
-import { LAYERS } from '../layers';
-import { widthOf } from '../marks';
-import { rgb, shade, type MeshBuilder, type Rgb } from '../mesh';
-import type { Plants } from '../plants';
-import { random } from '../random';
-import type { RoadIndex } from '../roads';
-import { runs, shifted, sideways, strip } from '../strips';
-import type { MapData, Pt, Pt3, Road } from '../types';
+/** 가까이에서 보이는 자잘한 것: 솟은 연석, 앞으로 나온 가게 간판, 벽 아래와 길가의 때, 맨홀 */
+import { CELL, Cells, meshCells } from './cells';
+import { along, dist, distToSegment, slice } from './geom';
+import { Grid } from './grid';
+import { isFlat, sidewalkOf } from './ground';
+import { LAYERS } from './layers';
+import { widthOf } from './marks';
+import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
+import type { Plants } from './plants';
+import { random } from './random';
+import type { RoadIndex } from './roads';
+import { runs, shifted, sideways, strip } from './strips';
+import type { MapData, Pt, Pt3, Road } from './types';
 
 const STONE = rgb('#cfcdc6');
 const KERB = { height: 0.14, width: 0.2 };
 /** 한 조각의 길이. 멀리 있는 조각은 그리지 않는다. */
 const PIECE = CELL / 4;
-
-export interface Extras {
-  solids: Cells<MeshBuilder>;
-  /** 땅 색에 곱해 어둡게 하는 얼룩 */
-  stains: Cells<MeshBuilder>;
-}
 
 /** 선을 따라 옆으로 색이 번지는 띠. rows는 [옆으로 떨어진 거리, 곱할 색]을 왼쪽부터 늘어놓은 것 */
 function band(mesh: MeshBuilder, pts: readonly Pt3[], rows: readonly (readonly [side: number, tint: Rgb])[]): void {
@@ -46,7 +40,7 @@ function patch(mesh: MeshBuilder, [x, y]: Pt, heading: number, along: number, ac
   mesh.quad([at(-along, across), at(along, across), at(along, -across), at(-along, -across)], { color: tint });
 }
 
-function kerbs(map: MapData, roads: RoadIndex, solids: Cells<MeshBuilder>): void {
+export function buildKerbs(map: MapData, roads: RoadIndex, solids: Cells<MeshBuilder>): void {
   const service = new Grid<[Pt, Pt]>(32);
   for (const { kind, pts } of map.lines) {
     if (kind !== 'service') continue;
@@ -106,7 +100,9 @@ function kerb(solids: Cells<MeshBuilder>, pts: Pt3[], half: number, side: 1 | -1
   strip(mesh, pts, left, right, { color: STONE, layer: 'concrete', lift: height });
 }
 
-function stainsOf(map: MapData, roads: RoadIndex, plants: Cells<Plants>, stains: Cells<MeshBuilder>): void {
+/** 땅 색에 곱해 어둡게 하는 얼룩 */
+export function buildStains(map: MapData, roads: RoadIndex, plants: Cells<Plants>): Cells<MeshBuilder> {
+  const stains = meshCells();
   const r = random(77);
   const flatParts = (pts: readonly Pt3[], from: number, to: number, use: (part: Pt3[], mesh: MeshBuilder) => void) => {
     for (const [a, b] of runs(pts, isFlat)) {
@@ -160,6 +156,7 @@ function stainsOf(map: MapData, roads: RoadIndex, plants: Cells<Plants>, stains:
       patch(mesh, [x, y], best.heading, 0.52, 0.52, [0.52, 0.44, 0.36]);
     }
   }
+  return stains;
 }
 
 function gutters(
@@ -203,13 +200,6 @@ export function signBand(mesh: MeshBuilder, a: Pt, b: Pt, n: Pt, layer: keyof ty
   mesh.quad([at(a, 0, z0), at(b, 0, z0), at(b, out, z0), at(a, out, z0)], { color: shade(steel, 0.7) });
   mesh.quad([at(a, 0, z0), at(a, out, z0), at(a, out, z1), at(a, 0, z1)], { color: steel });
   mesh.quad([at(b, out, z0), at(b, 0, z0), at(b, 0, z1), at(b, out, z1)], { color: steel });
-}
-
-export function buildExtras(map: MapData, roads: RoadIndex, plants: Cells<Plants>, solids: Cells<MeshBuilder>): Extras {
-  const stains = meshCells();
-  kerbs(map, roads, solids);
-  stainsOf(map, roads, plants, stains);
-  return { solids, stains };
 }
 
 export const isStorefront = (layer: string): boolean => layer.startsWith('shopBase');

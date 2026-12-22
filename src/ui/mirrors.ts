@@ -1,5 +1,5 @@
 /** 룸미러와 사이드미러에 비치는 풍경. 한 번에 하나씩 돌아가며 새로 그린다. */
-import { PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3, WebGLRenderTarget, type Texture, type WebGLRenderer } from 'three';
+import { PerspectiveCamera, Quaternion, SRGBColorSpace, Vector3, WebGLRenderTarget, type Camera, type Scene, type Texture, type WebGLRenderer } from 'three';
 import type { World } from '../map/world';
 import { BodyScene, cabin, flanks } from './body';
 import type { MirrorName } from './cockpit';
@@ -24,6 +24,22 @@ const Y = new Vector3(0, 1, 0);
 export const aim = (yaw: number, pitch: number): Quaternion =>
   new Quaternion().setFromAxisAngle(Z, yaw).multiply(new Quaternion().setFromAxisAngle(Y, -pitch)).multiply(FORWARD);
 
+/** 깊이 가운데 내 차가 쓰는 몫 */
+const FRONT = 0.02;
+
+/**
+ * 내 차를 먼저 그리고 그 뒤로 풍경을 그린다. 차에 가려 보이지 않는 풍경은 칠하지 않아도 되어 빠르다.
+ * 차와 풍경은 카메라가 달라 깊이를 견줄 수 없으므로, 차가 늘 앞에 오게 깊이의 앞쪽을 차에만 준다.
+ */
+export function inFront(renderer: WebGLRenderer, car: Scene, inner: Camera, world: Scene, outer: Camera): void {
+  const gl = renderer.getContext();
+  gl.depthRange(0, FRONT);
+  renderer.render(car, inner);
+  gl.depthRange(FRONT, 1);
+  renderer.render(world, outer);
+  gl.depthRange(0, 1);
+}
+
 const degrees = Math.PI / 180;
 
 export class Mirrors {
@@ -35,7 +51,7 @@ export class Mirrors {
       const target = new WebGLRenderTarget(w, h, { stencilBuffer: true, samples: 4 });
       target.texture.colorSpace = SRGBColorSpace;
       const tall = 2 * Math.atan(Math.tan((wide * degrees) / 2) / (w / h));
-      const camera = new PerspectiveCamera(tall / degrees, w / h, 0.4, 1500);
+      const camera = new PerspectiveCamera(tall / degrees, w / h, 0.4, 12000);
       return { camera, target, at: new Vector3(...at), way: aim(yaw * degrees, pitch * degrees), body };
     };
     const [inside, outside] = [new BodyScene(cabin()), new BodyScene(flanks())];
@@ -58,15 +74,14 @@ export class Mirrors {
       this.next = (this.next + 1) % this.list.length;
       camera.position.copy(at).applyQuaternion(car).add(p);
       camera.quaternion.copy(car).multiply(way);
+      // 내 차는 차를 기준으로 한 자리에서 본다.
+      const inner = camera.clone();
+      inner.position.copy(at);
+      inner.quaternion.copy(way);
+      body.turn(heading);
       renderer.setRenderTarget(target);
       renderer.clear();
-      renderer.render(world.scene, camera);
-      // 내 차는 차를 기준으로 한 자리에서 그 위에 덧그린다.
-      camera.position.copy(at);
-      camera.quaternion.copy(way);
-      body.turn(heading);
-      renderer.clearDepth();
-      renderer.render(body.scene, camera);
+      inFront(renderer, body.scene, inner, world.scene, camera);
     }
     renderer.setRenderTarget(null);
     world.mirrored = false;

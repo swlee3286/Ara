@@ -1,22 +1,19 @@
-/** 고운 화면의 나무. 잎 한 줌을 그린 조각을 여러 장 겹쳐 나무 모양을 만든다. */
+/** 나무 하나의 모양. 잎 한 줌을 그린 조각을 여러 장 겹쳐 나무 모양을 만든다. */
 import {
   BufferAttribute,
   BufferGeometry,
   DataTexture,
-  DoubleSide,
   LinearFilter,
   LinearMipmapLinearFilter,
-  MeshLambertMaterial,
   RGBAFormat,
   SRGBColorSpace,
   Vector3,
 } from 'three';
-import type { PlantKind } from '../plants';
-import { random } from '../random';
-import { finish, type Light } from './light';
-import { LEAF_LIGHT } from './skin';
+import type { PlantKind } from './plants';
+import { random } from './random';
 
-const SIZE = 1024;
+/** 잎 그림 한 변의 점 수 */
+export const SIZE = 1024;
 const HALF = SIZE / 2;
 
 /** 그림 한 장을 넷으로 나눠 쓴다: 넓은 잎 두 가지, 솔잎, 나무껍질 */
@@ -114,7 +111,8 @@ function paintLeaves(shape: boolean): Uint8ClampedArray {
   return ctx.getImageData(0, 0, SIZE, SIZE).data;
 }
 
-export function leafSkin(light: Light, anisotropy: number): MeshLambertMaterial {
+/** 잎 그림. 투명도 자리에는 잎이 있는 정도를 담는다. */
+export function leafTexture(anisotropy: number): DataTexture {
   const [color, shape] = [paintLeaves(false), paintLeaves(true)];
   const data = new Uint8Array(SIZE * SIZE * 4);
   for (let y = 0; y < SIZE; y++) {
@@ -133,23 +131,7 @@ export function leafSkin(light: Light, anisotropy: number): MeshLambertMaterial 
   map.generateMipmaps = true;
   map.anisotropy = Math.min(4, anisotropy);
   map.needsUpdate = true;
-  const material = new MeshLambertMaterial({ map, vertexColors: true, alphaTest: 0.42, alphaToCoverage: true, side: DoubleSide, fog: false });
-  material.onBeforeCompile = (shader) => {
-    finish(shader, light);
-    shader.fragmentShader = shader.fragmentShader
-      .replace('#include <lights_lambert_pars_fragment>', LEAF_LIGHT)
-      .replace(
-        '#include <map_fragment>',
-        `#include <map_fragment>
-        // 멀리서 잎이 듬성듬성해 보이지 않게 한다.
-        vec2 fine = vMapUv * ${SIZE}.0;
-        vec2 dx = dFdx(fine);
-        vec2 dy = dFdy(fine);
-        diffuseColor.a *= 1.0 + max(0.0, 0.5 * log2(max(dot(dx, dx), dot(dy, dy)))) * 0.3;`,
-      )
-      .replace('#include <normal_fragment_begin>', 'vec3 normal = normalize(vNormal);\nvec3 nonPerturbedNormal = normal;');
-  };
-  return material;
+  return map;
 }
 
 class Tree {
@@ -268,8 +250,11 @@ class Tree {
 
 const at = (x: number, y: number, z: number): Vector3 => new Vector3(x, y, z);
 
-/** near는 가까이에서 볼 촘촘한 모양, 아니면 멀리서 볼 성긴 모양 */
-export function treeShape(kind: Exclude<PlantKind, 'lamp'>, near: boolean): BufferGeometry {
+export const TREES = ['street', 'broad', 'pine', 'bush'] as const satisfies PlantKind[];
+export type TreeKind = (typeof TREES)[number];
+
+/** near는 가까이에서 볼 촘촘한 모양, 아니면 그림자만 드리울 성긴 모양 */
+export function treeShape(kind: TreeKind, near: boolean): BufferGeometry {
   const tree = new Tree(kind.length * 97 + 5);
   const boughs = (z0: number, z1: number, wide: number, count: number) => {
     for (let i = 0; i < count; i++) {

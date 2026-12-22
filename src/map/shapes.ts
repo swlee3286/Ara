@@ -1,0 +1,120 @@
+/** 지도에서 화면에 그릴 모양을 만든다. 그림판이 없는 곳(자동 시험)에서도 돌아간다. */
+import { buildBuildings, sitesOf } from './buildings';
+import { Cells, meshCells } from './cells';
+import { buildKerbs, buildStains } from './details';
+import { buildGround, buildShadows, type Ground } from './ground';
+import { LAYERS, layerIndex } from './layers';
+import { blend, rgb, type MeshBuilder } from './mesh';
+import { noPlants, placePlants, type Plants } from './plants';
+import { RoadIndex } from './roads';
+import { buildSigns } from './signs';
+import { streamBeds } from './streams';
+import { buildStructures, type Portal } from './structures';
+import { buildTerrain, type Terrain } from './terrain';
+import type { MapData, Pt } from './types';
+import { Walls } from './walls';
+import { roughWidth, type Writing } from './writing';
+
+export interface Shapes {
+  roads: RoadIndex;
+  terrain: Terrain;
+  walls: Walls;
+  ground: Ground;
+  /** 건물이 땅에 드리운 그늘. 그림자 지도가 닿지 않는 먼 곳에 쓴다. */
+  shadows: MeshBuilder;
+  openings: MeshBuilder;
+  cells: Cells<MeshBuilder>;
+  /** 멀리서는 보이지 않는 것 */
+  small: Cells<MeshBuilder>;
+  hills: Cells<MeshBuilder>;
+  stains: Cells<MeshBuilder>;
+  plants: Cells<Plants>;
+  writings: Writing[];
+}
+
+export function buildShapes(map: MapData): Shapes {
+  const roads = new RoadIndex(map);
+  const terrain = buildTerrain(map, roads);
+  const walls = new Walls();
+  const [cells, small] = [meshCells(), meshCells()];
+  const beds = streamBeds(map, roads);
+  const { openings, portals } = buildStructures(map, cells, walls, beds);
+  const sites = sitesOf(map);
+  const writings = [...buildBuildings(sites, roads, cells, small, walls), ...buildSigns(map, sites, roads, cells, walls)];
+  for (const { board, p, right, size, width, text } of writings) {
+    if (!board) continue;
+    const half = Math.min(width, roughWidth(text, size)) / 2 + size * 0.25;
+    const [nx, ny] = [Math.sin(right), -Math.cos(right)];
+    cells
+      .at(p[0], p[1])
+      .box([p[0] - nx * 0.09, p[1] - ny * 0.09, p[2] - size * 0.68], right, half, 0.06, size * 1.36, { color: board, bottom: true });
+  }
+  const plants = new Cells<Plants>(noPlants);
+  const low = writings.filter((w) => w.p[2] < 4).map((w): Pt => [w.p[0], w.p[1]]);
+  placePlants(map, roads, terrain, plants, walls, low);
+  buildKerbs(map, roads, small);
+  return {
+    roads,
+    terrain,
+    walls,
+    ground: buildGround(map, beds),
+    shadows: buildShadows(map),
+    openings,
+    cells,
+    small,
+    hills: hillMesh(terrain, portals),
+    stains: buildStains(map, roads, plants),
+    plants,
+    writings,
+  };
+}
+
+/** 산 겉면. 평지와 만나는 가장자리는 땅속으로 살짝 묻는다. */
+function hillMesh(terrain: Terrain, portals: Portal[]): Cells<MeshBuilder> {
+  const cells = meshCells();
+  const { cols, rows, step, x0, y0, heights } = terrain;
+  const layer = layerIndex('canopy');
+  const [low, high] = [rgb('#86a35f'), rgb('#6f9558')];
+  const known = new Map<MeshBuilder, Map<number, number>>();
+  const h = (i: number, j: number) => heights[Math.min(rows - 1, Math.max(0, j)) * cols + Math.min(cols - 1, Math.max(0, i))];
+  for (let j = 0; j < rows - 1; j++) {
+    for (let i = 0; i < cols - 1; i++) {
+      const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
+      if (corners.every(([a, b]) => h(a, b) <= 0)) continue;
+      const [x, y] = [x0 + (i + 0.5) * step, y0 + (j + 0.5) * step];
+      // 터널 입구 앞을 가리는 조각은 뺀다. 빈자리는 입구 벽과 지붕이 덮는다.
+      const hidden = portals.some((p) => {
+        const [dx, dy] = [x - p.x, y - p.y];
+        const out = dx * Math.cos(p.heading) + dy * Math.sin(p.heading);
+        const side = Math.abs(dy * Math.cos(p.heading) - dx * Math.sin(p.heading));
+        return out > -9 && out < 18 && side < p.edge + 5;
+      });
+      if (hidden) continue;
+      const mesh = cells.at(x, y);
+      let seen = known.get(mesh);
+      if (!seen) known.set(mesh, (seen = new Map()));
+      const [a, b, c, d] = corners.map(([u, v]) => {
+        const key = v * cols + u;
+        let index = seen.get(key);
+        if (index === undefined) {
+          const z = h(u, v);
+          const [gx, gy] = [(h(u + 1, v) - h(u - 1, v)) / (2 * step), (h(u, v + 1) - h(u, v - 1)) / (2 * step)];
+          const n = Math.hypot(gx, gy, 1);
+          const [px, py] = [x0 + u * step, y0 + v * step];
+          index = mesh.vertex([px, py, z > 0 ? z : -0.2], [-gx / n, -gy / n, 1 / n], px / LAYERS.canopy[0], py / LAYERS.canopy[1], blend(low, high, Math.min(1, z / 40)), layer);
+          seen.set(key, index);
+        }
+        return index;
+      });
+      // 짧은 대각선으로 나눠야 능선이 매끈하다.
+      if (Math.abs(h(i, j) - h(i + 1, j + 1)) <= Math.abs(h(i + 1, j) - h(i, j + 1))) {
+        mesh.triangle(a, b, c);
+        mesh.triangle(a, c, d);
+      } else {
+        mesh.triangle(a, b, d);
+        mesh.triangle(b, c, d);
+      }
+    }
+  }
+  return cells;
+}

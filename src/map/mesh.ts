@@ -1,5 +1,5 @@
 /** 삼각형을 모아 three.js 모양 하나로 만든다. */
-import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2 } from 'three';
+import { BufferAttribute, BufferGeometry, Color, ShapeUtils, Vector2, Vector3 } from 'three';
 import type { Layer } from './layers';
 import { layerIndex } from './layers';
 import { signedArea } from './geom';
@@ -110,6 +110,31 @@ export class MeshBuilder {
     }
     this.quad([lid[0], lid[1], lid[2], lid[3]], { color: style.top ?? style.color, layer: style.layer });
     if (style.bottom) this.quad([ring[3], ring[2], ring[1], ring[0]], side);
+  }
+
+  /** 점들을 매끈하게 잇는 둥근 막대 */
+  tube(path: readonly Vec3[], radii: readonly number[], sides: number, color: Rgb, layer: Layer = 'plain'): void {
+    const l = layerIndex(layer);
+    const at = path.map((p) => new Vector3(p[0], p[1], p[2]));
+    let side = new Vector3();
+    const rings = at.map((p, i) => {
+      const way = at[Math.min(at.length - 1, i + 1)].clone().sub(at[Math.max(0, i - 1)]).normalize();
+      // 앞 고리의 옆 방향을 이어받아야 막대가 꼬이지 않는다.
+      side = i ? side.addScaledVector(way, -side.dot(way)) : Math.abs(way.z) > 0.9 ? new Vector3(1, 0, 0) : new Vector3(0, 0, 1).cross(way);
+      side.addScaledVector(way, -side.dot(way)).normalize();
+      const out = way.clone().cross(side);
+      return Array.from({ length: sides + 1 }, (_, k) => {
+        const a = (k / sides) * Math.PI * 2;
+        const n = side.clone().multiplyScalar(Math.cos(a)).addScaledVector(out, Math.sin(a));
+        return this.vertex(p.clone().addScaledVector(n, radii[Math.min(i, radii.length - 1)]).toArray(), n.toArray(), k / sides, i, color, l);
+      });
+    });
+    for (let i = 1; i < rings.length; i++) {
+      for (let k = 0; k < sides; k++) {
+        const [a, b, c, d] = [rings[i - 1][k], rings[i - 1][k + 1], rings[i][k + 1], rings[i][k]];
+        this.index.push(a, b, c, a, c, d);
+      }
+    }
   }
 
   build(): BufferGeometry {

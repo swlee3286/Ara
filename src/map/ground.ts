@@ -1,9 +1,10 @@
 /**
  * 평평한 땅에 그리는 것: 풀밭과 공원, 보도, 노면, 중앙선과 차선, 그림자.
  *
- * 모두 높이가 0인 한 평면이라 깊이로는 앞뒤를 가릴 수 없다. 아래에 깔릴 것부터 차례로 담고, 담은 순서대로 덧칠한다.
+ * 모두 높이가 0인 한 평면이라 깊이로는 앞뒤를 가릴 수 없다. 아래에 깔릴 것부터 차례로 담는다.
  */
 import { along, dist, slice } from './geom';
+import { SUN } from './light';
 import { paintLines, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
 import type { StreamBed } from './streams';
@@ -46,12 +47,21 @@ const FAR = 9000;
 /** 지도 밖으로 이어 그리는 도로의 길이 */
 export const OUTSIDE = 260;
 
-export function buildGround(map: MapData, beds: StreamBed[]): MeshBuilder {
+export interface Ground {
+  mesh: MeshBuilder;
+  /** 아래에서부터 쌓인 켜. 삼각형 번호가 어디까지인지와 얼마나 멀리까지 그릴지(m) */
+  layers: { end: number; range: number }[];
+}
+
+export function buildGround(map: MapData, beds: StreamBed[]): Ground {
   const mesh = new MeshBuilder();
+  const layers: Ground['layers'] = [];
+  const settle = (range: number) => layers.push({ end: mesh.triangles, range });
   const area = (pts: readonly Pt[], holes: readonly (readonly Pt[])[], color: Rgb, layer: Layer) =>
     mesh.polygon(pts, holes, 0, { color, layer, tile: LAYERS[layer][0] });
   area([[-FAR, -FAR], [FAR, -FAR], [FAR, FAR], [-FAR, FAR]], [], LAND, 'grass');
   for (const { kind, pts, holes } of map.areas) area(pts, holes ?? [], AREAS[kind].color, AREAS[kind].layer);
+  settle(Infinity);
 
   const flat = (pts: readonly Pt[]): Pt3[] => pts.map((p) => [p[0], p[1], 0]);
   const line = (pts: Pt3[], width: number, style: StripStyle) => {
@@ -68,6 +78,7 @@ export function buildGround(map: MapData, beds: StreamBed[]): MeshBuilder {
   for (const { kind, pts } of map.lines) {
     if (kind === 'service') line(flat(pts), 4.4, { color: SERVICE, layer: 'asphalt' });
   }
+  settle(900);
 
   // 도로는 보도, 연석, 노면 순서로 전체를 깔아야 이웃한 도로의 보도가 노면을 덮지 않는다.
   const roads = map.roads.map((road) => {
@@ -113,7 +124,9 @@ export function buildGround(map: MapData, beds: StreamBed[]): MeshBuilder {
     const gap = road.dual - half * 2;
     if (gap > 0.8) for (const pts of parts) strip(mesh, pts, -half - gap / 2 - 0.5, -half, { color: AREAS.park.color, layer: 'grass' });
   }
+  settle(900);
   casing(() => 0.28, () => 0.28, { color: KERB });
+  settle(320);
   const surface: StripStyle = { color: ASPHALT, layer: 'asphalt' };
   for (const { polygon } of crossings) {
     mesh.polygon(polygon, [], 0, { color: ASPHALT, layer: 'asphalt', tile: LAYERS.asphalt[0] });
@@ -122,6 +135,7 @@ export function buildGround(map: MapData, beds: StreamBed[]): MeshBuilder {
     for (const pts of parts) strip(mesh, pts, -half, half, surface);
     for (const p of ends) disc(mesh, p, half, surface);
   }
+  settle(1500);
   for (const { road, kind, from, to, side } of paintLines(map)) {
     const { pts } = map.roads[road];
     for (const [a, b] of runs(pts, isFlat)) {
@@ -130,7 +144,8 @@ export function buildGround(map: MapData, beds: StreamBed[]): MeshBuilder {
       paint(mesh, slice(pts, s0, s1), side, kind);
     }
   }
-  return mesh;
+  settle(460);
+  return { mesh, layers };
 }
 
 /** 노란 중앙선이나 흰 차선 하나를 그린다. */
@@ -148,9 +163,6 @@ export function paint(mesh: MeshBuilder, pts: Pt3[], side: number, kind: 'center
   });
   dashes(mesh, moved, DASH.on, DASH.off, PAINT_WIDTH, style);
 }
-
-/** 햇빛이 오는 방향(위쪽 1m마다 옆으로 가는 거리). 남서쪽 하늘의 해 */
-export const SUN: Pt = [0.42, 0.62];
 
 /** 건물 그림자. 겹치는 곳이 두 번 어두워지지 않게 그리는 쪽에서 한 번만 칠한다. */
 export function buildShadows(map: MapData): MeshBuilder {
