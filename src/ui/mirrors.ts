@@ -3,7 +3,7 @@ import { Mesh, PerspectiveCamera, Quaternion, SRGBColorSpace, Scene, Vector3, We
 import type { Light } from '../map/light';
 import type { World } from '../map/world';
 import { buildFlanks, buildRear } from './body';
-import { EYE, type MirrorName } from './cabin';
+import { EYE, MIRRORS, type MirrorName } from './cabin';
 import { carSkin, type Ride } from './finish';
 
 interface Mirror {
@@ -25,6 +25,9 @@ const Y = new Vector3(0, 1, 0);
 /** 왼쪽으로 yaw, 위로 pitch만큼 돌린 방향(라디안) */
 export const aim = (yaw: number, pitch: number): Quaternion =>
   new Quaternion().setFromAxisAngle(Z, yaw).multiply(new Quaternion().setFromAxisAngle(Y, -pitch)).multiply(FORWARD);
+
+/** 보는 쪽에서 이보다 옆으로 벗어난 거울은 화면에 보이지 않는다(라디안). */
+const ASIDE = 0.95;
 
 /** 깊이 가운데 내 차가 쓰는 몫 */
 const FRONT = 0.02;
@@ -76,12 +79,12 @@ export class Mirrors {
     return Object.fromEntries(this.list.map(([name, m]) => [name, m.target.texture])) as Record<MirrorName, Texture>;
   }
 
-  /** car는 차의 자세, p는 뒷바퀴 축 바닥 */
-  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, all = false): void {
+  /** car는 차의 자세, p는 뒷바퀴 축 바닥, look은 고개를 돌린 각도. all이면 모두, 아니면 보이는 것 가운데 다음 하나만 그린다. */
+  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, look: number, all = false): void {
+    const seen = this.list.filter(([name]) => all || Math.abs(Math.atan2(MIRRORS[name].at[1], MIRRORS[name].at[0]) - look) < ASIDE);
+    if (!seen.length) return;
     world.mirrored = true;
-    for (let i = 0; i < (all ? this.list.length : 1); i++) {
-      const [, { camera, target, at, way, body }] = this.list[this.next];
-      this.next = (this.next + 1) % this.list.length;
+    for (const [, { camera, target, at, way, body }] of all ? seen : [seen[this.next++ % seen.length]]) {
       camera.position.copy(at).applyQuaternion(car).add(p);
       camera.quaternion.copy(car).multiply(way);
       // 내 차는 운전자의 눈을 기준으로 한 자리에서 본다.

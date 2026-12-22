@@ -83,6 +83,12 @@ async function main(): Promise<void> {
       menu.hide();
       picker.open(start, started ? drive.car : null, true);
     },
+    get picture() {
+      return drive.picture;
+    },
+    set picture(picture) {
+      drive.picture = picture;
+    },
   });
   const picker = new Picker(
     map,

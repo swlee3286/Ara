@@ -12,7 +12,7 @@ import { Cockpit } from './cockpit';
 import { CabinLight } from './finish';
 import { Hud } from './hud';
 import { aim, inFront, Mirrors } from './mirrors';
-import { Quality } from './quality';
+import { Quality, type Picture } from './quality';
 
 const degrees = Math.PI / 180;
 /** Q, E로 고개를 돌리는 각도 */
@@ -21,6 +21,8 @@ const TURN = 72 * degrees;
 const WIDE = 90 * degrees;
 /** 방향지시등이 한 번 켜지거나 꺼져 있는 시간(초) */
 const BLINK = 0.36;
+/** 1초에 120번, 144번 바뀌는 화면에서는 한 번씩 걸러 그린다. 이보다 빨리 다시 그리지 않는다(1000분의 1초). */
+const SOON = 9;
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
@@ -80,7 +82,34 @@ export class Drive {
     this.stale = true;
   }
 
+  /** 그림을 얼마나 곱게 그릴지 */
+  get picture(): Picture {
+    return this.quality.picture;
+  }
+
+  set picture(picture: Picture) {
+    this.quality.picture = picture;
+    this.resize();
+  }
+
+  /** 이 컴퓨터가 한 장 그리는 데 걸리는 시간을 재어 알맞은 단계에서 시작한다. */
+  private tryOut(): void {
+    const gl = this.renderer.getContext();
+    const times: number[] = [];
+    const begin = performance.now();
+    while (times.length < 7 && performance.now() - begin < 400) {
+      const from = performance.now();
+      this.draw();
+      // 한 점을 읽어 오면 그리기가 다 끝날 때까지 기다린다.
+      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      times.push(performance.now() - from);
+    }
+    this.quality.guess(Math.min(...times));
+    this.resize();
+  }
+
   run(): void {
+    if (this.quality.curious) this.tryOut();
     this.running = this.keys.active = true;
     this.last = performance.now();
     this.hud.show(true);
@@ -133,6 +162,7 @@ export class Drive {
   private readonly frame = (now: number): void => {
     requestAnimationFrame(this.frame);
     const ms = now - this.last;
+    if (ms < SOON) return;
     this.last = now;
     if (this.running) {
       if (this.quality.measure(ms)) this.resize();
@@ -194,7 +224,7 @@ export class Drive {
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
-    this.mirrors.draw(renderer, this.world, at, body, this.stale);
+    this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     renderer.clear();
     inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
     this.stale = false;

@@ -2,7 +2,7 @@
  * 운전석 화면. 움직이지 않는 차 안쪽과 바깥쪽, 돌아가는 핸들, 방향지시등 막대, 거울 유리와 계기판을 모은다.
  * 자리는 모두 운전자의 눈을 기준으로 한다(x는 앞, y는 왼쪽, z는 위).
  */
-import { Group, Matrix4, Mesh, MeshBasicMaterial, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
+import { Matrix4, Mesh, MeshBasicMaterial, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
 import type { Light } from '../map/light';
 import { buildBody } from './body';
 import { buildCabin, CLUSTER, FACE, MIRRORS, SCREEN, stalk, TOWARD, type MirrorName } from './cabin';
@@ -18,6 +18,8 @@ const HUB = new Vector3(0.5, 0, -0.338);
 const TILT = 0.38;
 /** 방향지시등을 켰을 때 막대가 움직이는 각도 */
 const FLICK = 0.13;
+/** 그리는 차례. 가까운 것부터 그려서 뒤에 가려질 곳을 칠하지 않는다. */
+const ORDER = { wheel: 0, screens: 1, inside: 2, outside: 3 };
 
 /** 둘레를 채운 판에 그림을 붙인다. 거울은 좌우를 뒤집는다. */
 function sheet(outline: Outline, w: number, h: number, flipped = false): BufferGeometry {
@@ -27,17 +29,12 @@ function sheet(outline: Outline, w: number, h: number, flipped = false): BufferG
   return shape;
 }
 
-function fixed(mesh: Mesh, at: Matrix4): Mesh {
-  mesh.matrixAutoUpdate = false;
-  mesh.matrix.copy(at);
-  return mesh;
-}
 
 export class Cockpit {
   readonly scene = new Scene();
   private readonly cluster = new Cluster();
   private readonly clock = new Clock();
-  private readonly wheel = new Group();
+  private readonly wheel: Mesh;
   private readonly shade: Mesh;
   private readonly lever: Mesh;
   private readonly lamps: Record<'left' | 'right', Mesh>;
@@ -48,44 +45,48 @@ export class Cockpit {
     light: Light,
     mirrors: Record<MirrorName, Texture>,
   ) {
-    const { scene } = this;
     const { ride } = cabin;
     const inside = buildCabin();
     for (const part of inside) cabin.block(part);
     const skin = carSkin(light, ride, { open: cabin.bake(inside[0]), indoors: true });
-    for (const part of inside) scene.add(new Mesh(part, skin));
-    scene.add(new Mesh(buildBody(), carSkin(light, ride, { open: 1, indoors: false })));
+    for (const part of inside) this.add(new Mesh(part, skin), ORDER.inside);
+    this.add(new Mesh(buildBody(), carSkin(light, ride, { open: 1, indoors: false })), ORDER.outside);
 
     const touch = carSkin(light, ride, { open: 0.9, indoors: true });
     const wheel = buildWheel();
     this.shade = cabin.block(wheel);
-    this.wheel.add(new Mesh(wheel, touch));
+    this.wheel = this.add(new Mesh(wheel, touch), ORDER.wheel);
     this.wheel.matrixAutoUpdate = false;
-    this.lever = new Mesh(stalk(1), touch);
-    scene.add(this.wheel, this.lever, new Mesh(stalk(-1), touch));
+    this.lever = this.add(new Mesh(stalk(1), touch), ORDER.wheel);
+    this.add(new Mesh(stalk(-1), touch), ORDER.wheel);
 
     for (const [name, { at, w, h, round }] of Object.entries(MIRRORS) as [MirrorName, (typeof MIRRORS)[MirrorName]][]) {
-      scene.add(fixed(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), new MeshBasicMaterial({ map: mirrors[name], color: '#e6ebf0' })), place(at, FACE)));
+      this.add(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), new MeshBasicMaterial({ map: mirrors[name], color: '#e6ebf0' })), ORDER.screens, place(at, FACE));
     }
-    scene.add(fixed(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), new MeshBasicMaterial({ map: this.cluster.texture })), place(CLUSTER.at, FACE)));
+    this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), new MeshBasicMaterial({ map: this.cluster.texture })), ORDER.screens, place(CLUSTER.at, FACE));
 
     const [w, h] = [SCREEN.w - 0.012, SCREEN.h - 0.012];
     const lift = new Matrix4().makeTranslation(0, 0, 0.0004);
-    scene.add(fixed(new Mesh(sheet(roundRect(w, h, 0.007), w, h), new MeshBasicMaterial({ map: this.clock.texture })), place(SCREEN.at, TOWARD).multiply(lift)));
+    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), new MeshBasicMaterial({ map: this.clock.texture })), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
 
     // 사이드미러에 달린 방향지시등
     const lamp = (name: 'left' | 'right') => {
       const { at, w, h } = MIRRORS[name];
       const way = name === 'left' ? -1 : 1;
-      const mesh = fixed(
-        new Mesh(sheet(oval(w * 0.05, h * 0.5, 3), 1, 1), new MeshBasicMaterial({ color: '#ffa21f' })),
-        place(at, FACE).multiply(new Matrix4().makeTranslation((w / 2 + 0.0055) * way, 0, 0.0072)),
-      );
-      mesh.visible = false;
-      scene.add(mesh);
-      return mesh;
+      const spot = place(at, FACE).multiply(new Matrix4().makeTranslation((w / 2 + 0.0055) * way, 0, 0.0072));
+      return this.add(new Mesh(sheet(oval(w * 0.05, h * 0.5, 3), 1, 1), new MeshBasicMaterial({ color: '#ffa21f' })), ORDER.screens, spot);
     };
     this.lamps = { left: lamp('left'), right: lamp('right') };
+  }
+
+  private add(mesh: Mesh, order: number, at?: Matrix4): Mesh {
+    mesh.renderOrder = order;
+    if (at) {
+      mesh.matrixAutoUpdate = false;
+      mesh.matrix.copy(at);
+    }
+    this.scene.add(mesh);
+    return mesh;
   }
 
   /** eye는 눈의 자리, body는 차체의 자세. dt는 지난 시간(초) */

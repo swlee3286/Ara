@@ -24,6 +24,9 @@ body {
   overflow: hidden;
   background: #c9dcea;
   user-select: none;
+  /* 낱말 가운데에서 줄이 바뀌지 않게 한다. */
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 
 #view {
@@ -248,10 +251,57 @@ kbd + kbd {
 }
 
 .buttons {
-  display: flex;
-  flex-wrap: wrap;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(170px, 1fr));
   gap: 10px;
-  margin: 20px 0 22px;
+  margin: 20px 0 16px;
+}
+
+.buttons .main {
+  grid-column: 1 / -1;
+  padding: 14px 18px;
+  font-size: 18px;
+}
+
+.pictures {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+  margin-bottom: 20px;
+  font-size: 14px;
+}
+
+.pictures > div {
+  display: flex;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+}
+
+.pictures button {
+  padding: 7px 15px 8px;
+  border: 0;
+  border-radius: 0;
+  background: none;
+  font-weight: 400;
+}
+
+.pictures button + button {
+  border-left: 1px solid var(--line);
+}
+
+.pictures button:hover {
+  background: rgba(255, 255, 255, 0.12);
+}
+
+.pictures button[aria-pressed='true'] {
+  background: #eef2f6;
+  color: #1b232c;
+  font-weight: 700;
+}
+
+.pictures button:focus-visible {
+  outline-offset: -3px;
 }
 
 .card dl {
@@ -326,6 +376,11 @@ kbd + kbd {
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.1);
   user-select: text;
+}
+
+.search input::placeholder {
+  color: #c3ccd6;
+  opacity: 1;
 }
 
 .results button {
