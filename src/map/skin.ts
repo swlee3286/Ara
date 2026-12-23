@@ -9,7 +9,7 @@ import type { Textures } from './textures';
 export const OVERLAY = { transparent: false, depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: SrcAlphaFactor, blendDst: OneMinusSrcAlphaFactor } as const;
 
 /** 이미 칠한 색에 곱해서 어둡게 한다. */
-const MULTIPLY = { depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor } as const;
+export const MULTIPLY = { depthTest: false, depthWrite: false, blending: CustomBlending, blendSrc: ZeroFactor, blendDst: SrcColorFactor } as const;
 
 /** 무늬 자리와 무늬 번호. 번호는 세 점이 모두 같으므로 사이를 메우지 않고 그대로 넘긴다. */
 const TILED = {

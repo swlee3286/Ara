@@ -419,6 +419,9 @@ export class Cars {
         if (room >= 1.5) car.back = room;
       }
     }
+    /** 앞에 밀려 있는 차의 꼬리가 있을 자리 */
+    const tailOf = (it: { gap: number; speed: number } | null) => (it && it.speed < 2.5 ? head + it.gap + it.speed ** 2 / 5 : Infinity);
+    const full = Math.min(tailOf(next), block && (block.car || !this.parked) ? tailOf(block) : Infinity);
     const mine = this.wanted >= 0 ? chain.find((piece) => piece.lane?.id === this.wanted && piece.from < head && endOf(piece) > head) : null;
     if (mine) {
       const gap = mine.from + this.under!.tail - head;
@@ -455,10 +458,15 @@ export class Cars {
         const edge = from + near;
         if (edge < head) continue;
         if (edge > head + sight) break;
-        car.spot((edge + from + to) / 2, this.p);
-        if (!walkers.crossing(id, this.p[0], this.p[1])) continue;
         const line = lane.lines.find((l) => l.s <= near && near - l.s < 9);
-        stop(Math.max(head, (line && from + line.s > head ? from + line.s : edge) - SHY));
+        const before = line && from + line.s > head ? from + line.s : edge;
+        // 지나가서 온전히 설 자리가 없으면 횡단보도 위에 걸쳐 서지 않고 앞에서 기다린다. 그러다 꼬리로 교차로를 막게 되면 그냥 지나간다.
+        const fits = before - SHY - car.length > from - 1;
+        const need = from + to + car.length + SHY;
+        if (fits && edge < gate && gate < need) gate = before;
+        car.spot((edge + from + to) / 2, this.p);
+        if (!(fits && full < need) && !walkers.crossing(id, this.p[0], this.p[1])) continue;
+        stop(Math.max(head, before - SHY));
         if (edge < gate + 9) open = false;
       }
       if (!turning) continue;
@@ -829,6 +837,8 @@ export class Cars {
     if (!next?.lane) return true;
     let taken = 0;
     for (const { car: other, piece } of this.claims.get(junction.id) ?? []) {
+      // 같은 차로에서 내 뒤를 따라오는 차는 먼저 차례를 얻었더라도 나보다 뒤에 선다.
+      if (piece.turn!.turn.from === turn.from && other.head - piece.from < car.head - chain[i].from) continue;
       if (other !== car && piece.claimed && piece.turn!.turn.to === turn.to && other.tail < endOf(piece)) taken += other.length + 2.4;
     }
     for (const { car: other, piece } of this.on.get(next.strip) ?? []) {

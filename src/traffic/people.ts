@@ -98,6 +98,8 @@ interface Hazard {
   speed: number;
 }
 
+const hazardOf = (box: Box, speed: number): Hazard => ({ box, speed, cos: Math.cos(box.heading), sin: Math.sin(box.heading) });
+
 /** 인도나 횡단보도에서 사람이 나타날 만한 자리 */
 interface Place {
   x: number;
@@ -147,7 +149,7 @@ export class People implements Walkers {
   /** dt초 동안 걷는다. cars는 둘레의 다른 차 */
   advance(dt: number, time: number, driver: Driver, cars: readonly { box: Box; speed: number }[]): void {
     this.time = time;
-    this.hazards = [driver, ...cars].map(({ box, speed }) => ({ box, speed, cos: Math.cos(box.heading), sin: Math.sin(box.heading) }));
+    this.hazards = [driver, ...cars].map(({ box, speed }) => hazardOf(box, speed));
     this.refresh(dt, driver);
     this.index();
     this.takeTurns();
@@ -169,13 +171,14 @@ export class People implements Walkers {
   /** 네모난 차에 닿는 사람 */
   hit(box: Box): Person | null {
     if (Math.abs(box.z) > 1) return null;
-    const hazard = { box, speed: 0, cos: Math.cos(box.heading), sin: Math.sin(box.heading) };
+    const hazard = hazardOf(box, 0);
     return this.list.find((p) => Math.abs(p.x - box.x) < 8 && Math.abs(p.y - box.y) < 8 && away(hazard, p.x, p.y) < BODY - 0.05) ?? null;
   }
 
   /** 차가 바로 앞까지 와서 놀란다. */
-  startle(person: Person): void {
-    person.shock = 1.4;
+  startle(box: Box): void {
+    const hazard = hazardOf(box, 0);
+    for (const person of this.list) if (away(hazard, person.x, person.y) < BODY + SHY + 0.2) person.shock = 1.4;
   }
 
   private index(): void {

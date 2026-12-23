@@ -212,6 +212,13 @@ export function paintMarks(mesh: MeshBuilder, map: MapData): Writing[] {
     if (behind > 7) write('정지', spotAt({ p, heading: way }), -3.4, dir * ((left + right) / 2), way, 2.4, 1.7);
   }
 
+  // 지도가 끝나는 쪽으로 나가는 차로
+  for (const { pts, dir, road } of lanes) {
+    const { p, heading } = along(pts, Infinity);
+    if (junctions[dir === 1 ? roads[road].to : roads[road].from].kind !== 'edge' || Math.abs(p[2]) > 0.02 || lengthOf(pts) < 20) continue;
+    write('지도 끝', spotAt({ p, heading }), -9, 0, heading, 2.6, 2.4);
+  }
+
   const patches = redPatches(map);
   const written = patches.filter((r) => r.words);
   for (const { road, dir, s, p, heading, kinds, first } of laneArrows(map)) {

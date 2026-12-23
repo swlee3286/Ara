@@ -17,6 +17,10 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
+import { Fleet } from '../actors/fleet';
+import { Throng } from '../actors/throng';
+import type { Vehicle } from '../traffic/cars';
+import type { Person } from '../traffic/people';
 import { CELL, Cells } from './cells';
 import { Forest } from './forest';
 import { Goalpost, type End } from './goalpost';
@@ -46,7 +50,7 @@ const STRIDE = 12;
  * 그리는 순서. 앞을 가리는 것부터 그리면 그 뒤에 숨은 것은 칠하지 않고 건너뛸 수 있다.
  * 그래서 건물, 나무, 땅, 산, 하늘 순서로 그리고 하늘은 끝까지 빈 자리에만 그린다.
  */
-const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, words: 6, stains: 7, shade: 8, hills: 9, sky: 10, text: 11, lamps: 12 };
+const ORDER = { openings: 0, solid: 1, near: 2, far: 3, floor: 4, ground: 5, words: 6, stains: 7, sun: 7.8, shade: 8, under: 8.2, hills: 9, sky: 10, text: 11, lamps: 12 };
 
 /** 화면의 점마다 남기는 표시(스텐실): 그늘을 칠한 땅, 파인 곳, 땅이 보이는 곳, 아직 안 칠한 땅 */
 const MARK = { shaded: 1, hole: 2, land: 4, bare: 8 };
@@ -97,6 +101,8 @@ export interface Detail {
   range: number;
   /** 나무를 잎까지 그리는 거리의 배 */
   leaves: number;
+  /** 다른 차와 사람을 고운 모양으로 그리는 거리의 배 */
+  actors: number;
   /** 그림자 지도 한 변의 칸 수 */
   shadow: number;
   /** 셈을 덜어 낸 그림. 그림자 지도를 만들지 않고 먼 곳은 안개로 가린다. */
@@ -111,6 +117,9 @@ export class World {
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
   private readonly goalpost: Goalpost;
+  /** 다른 차와 걷는 사람 */
+  private readonly fleet: Fleet;
+  private readonly throng: Throng;
   private readonly sky: Mesh;
   private readonly floor: Mesh;
   private readonly horizon: Mesh;
@@ -118,7 +127,7 @@ export class World {
   /** 비스듬히 볼 일이 많은 무늬 */
   private readonly patterns: Texture[];
   private readonly shadow: SunShadow;
-  private detail: Detail = { range: 1, leaves: 1, shadow: 4096, plain: false };
+  private detail: Detail = { range: 1, leaves: 1, actors: 1, shadow: 4096, plain: false };
 
   constructor(
     private readonly renderer: WebGLRenderer,
@@ -160,6 +169,10 @@ export class World {
     this.forest = new Forest(renderer, light, shapes.plants, sharp, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
     scene.add(...this.forest.meshes);
+
+    this.fleet = new Fleet(light, tint, MARK.shaded, sharp, ORDER);
+    this.throng = new Throng(light, tint, MARK.shaded, ORDER);
+    scene.add(...this.fleet.meshes, ...this.throng.meshes);
 
     this.sheet = new Sheet(shapes.ground);
     const bare = { stencilWrite: true, stencilRef: 0, stencilFuncMask: MARK.bare, stencilFunc: NotEqualStencilFunc, stencilWriteMask: MARK.bare, stencilZPass: ZeroStencilOp };
@@ -263,12 +276,15 @@ export class World {
   /** 달리다가 처음 보는 구역에서 멈칫하지 않게 모든 것을 그래픽 장치에 미리 올려 둔다. */
   warm(camera: Camera): void {
     const target = new WebGLRenderTarget(4, 4, { stencilBuffer: true });
+    const moving = [...this.fleet.flocks, ...this.throng.flocks];
     for (const { object } of this.parts) Object.assign(object, { visible: true, frustumCulled: false });
+    for (const flock of moving) flock.count = 1;
     this.renderer.setRenderTarget(target);
     this.renderer.render(this.scene, camera);
     this.renderer.setRenderTarget(null);
     target.dispose();
     for (const { object } of this.parts) Object.assign(object, { visible: false, frustumCulled: true });
+    for (const flock of moving) flock.count = 0;
     this.spot.x = Infinity;
   }
 
@@ -281,6 +297,13 @@ export class World {
   /** 신호등을 그때의 불빛으로 바꾼다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */
   signal(time: number): void {
     this.lamps.update(time);
+  }
+
+  /** 다른 차와 사람을 지금 자리에 그린다. (x, y)는 보는 자리, time은 깜빡이와 몸짓의 시계(초) */
+  populate(cars: readonly Vehicle[], people: readonly Person[], x: number, y: number, time: number): void {
+    const { actors, plain } = this.detail;
+    this.fleet.update(cars, x, y, time, actors, plain);
+    this.throng.update(people, x, y, time, actors, plain);
   }
 
   /** 차가 움직이면 하늘과 땅을 따라 옮기고, 가까운 구역만 켠다. heading은 차가 바라보는 방향 */

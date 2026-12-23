@@ -2,7 +2,7 @@
 import type { Shapes } from '../map/shapes';
 import type { Box } from '../map/walls';
 import { Cars, type Driver } from './cars';
-import { People, type Person } from './people';
+import { People } from './people';
 import { Net } from './strips';
 import { Walks } from './walks';
 
@@ -35,7 +35,7 @@ export class Crowd {
   }
 
   /** 네모난 차에 닿는 것 */
-  hit(box: Box): 'car' | Person | null {
-    return this.cars.hit(box) ? 'car' : this.people.hit(box);
+  hit(box: Box): 'car' | 'person' | null {
+    return this.cars.hit(box) ? 'car' : this.people.hit(box) ? 'person' : null;
   }
 }

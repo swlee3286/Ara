@@ -11,20 +11,22 @@ export type Finish = (typeof FINISHES)[number];
 
 export interface Look {
   color: Rgb;
-  finish: Finish;
+  /** 내 차 안팎의 감촉이거나, 다른 셰이더에서 쓰는 번호 */
+  finish: Finish | number;
 }
+export const layerOf = ({ finish }: Look): number => (typeof finish === 'number' ? finish : FINISHES.indexOf(finish));
 
 export const vec = ([x, y, z]: Vec): Vector3 => new Vector3(x, y, z);
 
 /**
  * 점들을 그물처럼 이은 매끈한 면. rows의 줄이 늘어서는 쪽 × 한 줄 안에서 나아가는 쪽이 바깥이다.
- * ring이면 한 줄이 고리이고, loop이면 줄들도 돌아와 이어진다. to를 주면 겉면이 그 점 쪽을 보게 한다.
+ * ring이면 한 줄이 고리이고, loop이면 줄들도 돌아와 이어진다. to를 주면 겉면이 그 점 쪽을 보게 한다. uv는 점마다 함께 적을 두 숫자이다.
  */
 export function net(
   mesh: MeshBuilder,
   rows: readonly (readonly Vector3[])[],
-  { color, finish }: Look,
-  { ring = false, loop = false, to }: { ring?: boolean; loop?: boolean; to?: Vector3 } = {},
+  look: Look,
+  { ring = false, loop = false, to, uv = () => [0, 0] }: { ring?: boolean; loop?: boolean; to?: Vector3; uv?: (row: number, k: number) => readonly [number, number] } = {},
 ): void {
   const [n, m] = [rows.length, rows[0].length];
   const wrap = (i: number, size: number, round: boolean) => (round ? (i + size) % size : Math.min(size - 1, Math.max(0, i)));
@@ -38,8 +40,8 @@ export function net(
     for (const v of row) v.copy(mean);
   });
   if (to) normals.forEach((row, i) => row.forEach((v, j) => v.dot(to.clone().sub(rows[i][j])) < 0 && v.negate()));
-  const layer = FINISHES.indexOf(finish);
-  const id = rows.map((row, i) => row.map((p, j) => mesh.vertex(p.toArray(), normals[i][j].normalize().toArray(), 0, 0, color, layer)));
+  const layer = layerOf(look);
+  const id = rows.map((row, i) => row.map((p, j) => mesh.vertex(p.toArray(), normals[i][j].normalize().toArray(), ...uv(i, j), look.color, layer)));
   for (let i = 0; i < (loop ? n : n - 1); i++) {
     for (let j = 0; j < (ring ? m : m - 1); j++) {
       const [a, b, c, d] = [id[i][j], id[(i + 1) % n][j], id[(i + 1) % n][(j + 1) % m], id[i][(j + 1) % m]];
@@ -162,7 +164,7 @@ export function stitches(mesh: MeshBuilder, path: readonly Vector3[], face: (i: 
     for (; left < length; left += gap) {
       const p = a.clone().addScaledVector(way, left);
       const corner = (f: number, s: number) => p.clone().addScaledVector(way, f * long).addScaledVector(side, s * wide + f * wide * 0.5).toArray();
-      const layer = FINISHES.indexOf(look.finish);
+      const layer = layerOf(look);
       const [q, r, s, t] = [corner(-0.5, -0.5), corner(0.5, -0.5), corner(0.5, 0.5), corner(-0.5, 0.5)].map((c) => mesh.vertex(c, n.toArray(), 0, 0, look.color, layer));
       mesh.triangle(q, r, s);
       mesh.triangle(q, s, t);

@@ -14,6 +14,8 @@ export class Surface implements Ground {
     private readonly roads: RoadIndex,
     private readonly terrain: Terrain,
     private readonly walls: Walls,
+    /** 네모난 차에 닿는 다른 차나 사람 */
+    private readonly crowd?: { hit(box: Box): 'car' | 'person' | null },
   ) {}
 
   height(x: number, y: number, z: number): number {
@@ -23,7 +25,10 @@ export class Surface implements Ground {
   }
 
   blocked(box: Box): Obstacle | null {
-    if (this.walls.hit(box)) return 'wall';
+    const wall = this.walls.hit(box);
+    if (wall) return wall.end ? 'edge' : 'wall';
+    const met = this.crowd?.hit(box);
+    if (met) return met;
     const [, , east, north] = this.roads.map.bounds;
     const [c, s] = [Math.cos(box.heading), Math.sin(box.heading)];
     for (const f of [box.front, -box.back]) {

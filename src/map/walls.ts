@@ -11,6 +11,8 @@ export interface Wall {
   high: number;
   /** 기둥이면 반지름, 벽이면 0 */
   radius: number;
+  /** 지도가 끝나는 곳이라 내 차만 막는 자리 */
+  end?: boolean;
 }
 
 export interface Box {
@@ -37,6 +39,11 @@ export class Walls {
 
   add(a: readonly number[], b: readonly number[], low: number, high: number): void {
     this.put({ a: [a[0], a[1]], b: [b[0], b[1]], low, high, radius: 0 });
+  }
+
+  /** 지도가 끝나는 곳. 눈에 보이는 벽은 없다. */
+  end(a: readonly number[], b: readonly number[], z: number): void {
+    this.put({ a: [a[0], a[1]], b: [b[0], b[1]], low: z - 1, high: z + 2, radius: 0, end: true });
   }
 
   pole(p: readonly number[], radius: number, height = 3): void {

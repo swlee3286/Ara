@@ -130,12 +130,17 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
         // 급히 서야 할 만큼 가까우면 그대로 지나간다.
         if (edge > (car.speed * car.speed) / 14 && crowd.people.crossing(id, p[0], p[1])) room = Math.min(room, Math.max(0, edge - 0.7));
       }
-      // 바로 앞의 사람
-      const [cos, sin] = [Math.cos(car.heading), Math.sin(car.heading)];
-      for (const { x, y } of crowd.people.list) {
-        const [dx, dy] = [x - car.x, y - car.y];
-        const ahead = dx * cos + dy * sin - BODY.front;
-        if (ahead > -0.5 && ahead < 7 && Math.abs(dx * sin - dy * cos) < BODY.side + 0.55) room = Math.min(room, Math.max(0, ahead - 0.8));
+      // 내 길 바로 앞의 사람
+      const near = crowd.people.list.filter(({ x, y }) => Math.hypot(x - car.x, y - car.y) < BODY.front + 9);
+      for (let d = 0; near.length && d < Math.min(room, 7); d += 0.7) {
+        const { x, y, heading } = boxAt(path, s + d);
+        const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+        const met = near.some((p) => {
+          const [dx, dy] = [p.x - x, p.y - y];
+          const ahead = dx * cos + dy * sin - BODY.front;
+          return ahead > -0.6 && ahead < 0.8 && Math.abs(dx * sin - dy * cos) < BODY.side + 0.5;
+        });
+        if (met) room = Math.min(room, Math.max(0, d - 0.7));
       }
       // 오래 막혀 있으면 좁은 틈으로도 천천히 지나간다.
       if (still > 4) squeeze = seconds + 6;
@@ -155,7 +160,7 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
       result.around[0] += crowd.cars.list.length;
       result.around[1] += crowd.people.list.length;
       const hit = crowd.hit(car.box);
-      if (hit && !touching) result.touched.push(say(car, hit === 'car' ? `다른 차와 닿음(내 빠르기 ${car.speed.toFixed(1)}m/s)` : `사람(${hit.mode})과 닿음(내 빠르기 ${car.speed.toFixed(1)}m/s)`, time - clock));
+      if (hit && !touching) result.touched.push(say(car, `${hit === 'car' ? '다른 차' : `사람(${crowd.people.hit(car.box)?.mode})`}에 닿음(내 빠르기 ${car.speed.toFixed(1)}m/s)`, time - clock));
       touching = hit !== null;
       if (steps % 2 === 0) result.clashes.push(...clashesIn(crowd, map.bounds, time - clock));
       each(crowd, car, time);

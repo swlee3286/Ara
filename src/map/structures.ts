@@ -432,7 +432,7 @@ function shores(map: MapData, roads: RoadIndex, walls: Walls): void {
   }
 }
 
-/** 지도가 끝나는 도로를 막는 가림대 */
+/** 지도가 끝나는 도로의 양쪽 길가에 세우는 가림대. 다른 차는 그 사이로 드나들고 내 차만 멈춘다. */
 function barricades(map: MapData, cells: Cells<MeshBuilder>, walls: Walls): void {
   const [red, white] = [rgb('#d9482f'), rgb('#f4f4f1')];
   for (const j of map.junctions) {
@@ -441,13 +441,14 @@ function barricades(map: MapData, cells: Cells<MeshBuilder>, walls: Walls): void
     const start = road.from === j.id;
     const { p, heading } = along(road.pts, start ? 2 : road.length - 2);
     const half = widthOf(road, map.laneWidth) / 2 + 0.5;
-    const n: Pt = [Math.sin(heading), -Math.cos(heading)];
-    const count = Math.max(2, Math.round((half * 2) / 1.2));
-    for (let i = 0; i < count; i++) {
-      const side = -half + ((i + 0.5) * half * 2) / count;
-      const [x, y] = [p[0] + n[0] * side, p[1] + n[1] * side];
-      cells.at(x, y).box([x, y, p[2]], heading, 0.12, half / count + 0.01, 1, { color: i % 2 ? white : red });
+    const at = (side: number): Pt => [p[0] + Math.sin(heading) * side, p[1] - Math.cos(heading) * side];
+    for (const way of [1, -1]) {
+      for (let i = 0; i < 3; i++) {
+        const [x, y] = at(way * (half + 0.3 + i * 0.6));
+        cells.at(x, y).box([x, y, p[2]], heading, 0.12, 0.31, 1, { color: i % 2 ? white : red });
+      }
     }
-    walls.add([p[0] - n[0] * half, p[1] - n[1] * half], [p[0] + n[0] * half, p[1] + n[1] * half], p[2] - 1, p[2] + 3);
+    const out = half + 1.9;
+    walls.end(at(-out), at(out), p[2]);
   }
 }

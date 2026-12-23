@@ -12,6 +12,8 @@ import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
 import { World } from '../map/world';
+import type { Driver } from '../traffic/cars';
+import { Crowd } from '../traffic/crowd';
 import { Board } from './board';
 import { EYE, GAZE } from './cabin';
 import { Cockpit } from './cockpit';
@@ -58,6 +60,8 @@ export class Drive {
   private readonly renderer: WebGLRenderer;
   private readonly board: Board;
   private readonly world: World;
+  /** 다른 차와 걷는 사람 */
+  readonly crowd: Crowd;
   private readonly roads: RoadIndex;
   private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
@@ -121,7 +125,8 @@ export class Drive {
     const cabin = new CabinLight(this.renderer);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
     this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map);
-    this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls));
+    this.crowd = new Crowd(shapes);
+    this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls, this.crowd));
     this.router = new Router(shapes.roads.map);
     this.guide = new Guide(this.router, shapes.roads, (text) => this.tell(text), on.arrive);
     this.keys = new Keys((press) => (press.do === 'pause' ? on.pause() : press.do === 'goal' ? on.goal() : this.press(press)));
@@ -142,7 +147,14 @@ export class Drive {
     if (!ready) this.trip = { distance: 0, seconds: 0 };
     Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1, parked: 0 });
     this.guide.moved(this.car);
+    this.crowd.reset(this.driver, this.time);
     this.stale = true;
+  }
+
+  /** 다른 차와 사람이 알아야 하는 내 차 */
+  private get driver(): Driver {
+    const { box, speed, signal, engine, gear } = this.car;
+    return { box, speed, signal, idle: !engine || gear === 'P' };
   }
 
   /** 목적지를 정하고 안내를 시작한다. null이면 안내를 그만둔다. 갈 수 없는 곳이면 false */
@@ -296,6 +308,7 @@ export class Drive {
     const bump = car.advance(dt, pedals);
     if (bump) {
       hud.bump(bump, car.gear);
+      if (bump.what === 'person') this.crowd.people.startle(car.box);
       this.dive -= Math.min(0.06, bump.speed * 0.008);
     }
     this.stuck = pedals.gas && car.speed === 0 && !bump ? this.stuck + dt : 0;
@@ -310,6 +323,7 @@ export class Drive {
     this.dive += (car.accel * 0.0032 - this.dive) * ease(7);
     this.roll += (((car.speed ** 2 * Math.tan(car.steer)) / WHEELBASE) * 0.0055 - this.roll) * ease(6);
     this.blink += dt;
+    this.crowd.advance(dt, this.time, this.driver);
     this.time += dt;
     this.trip.seconds += dt;
     this.trip.distance += Math.abs(car.speed) * dt;
@@ -354,6 +368,7 @@ export class Drive {
     this.world.mark(this.guide.end);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
+    this.world.populate(this.crowd.cars.list, this.crowd.people.list, car.x, car.y, this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     this.board.draw(!this.quality.now.plain, () => {
       renderer.clear();

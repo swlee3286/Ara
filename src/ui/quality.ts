@@ -15,12 +15,12 @@ const PAUSE = { ms: 400, times: 3 };
 
 /** 단계마다의 해상도(화면 크기의 배)와 얼마나 자세히 그릴지. load는 첫 단계에 견준 일거리 */
 const LEVELS: ({ scale: number; load: number } & Detail)[] = [
-  { scale: 1, load: 1, range: 1, leaves: 1, shadow: 4096, plain: false },
-  { scale: 0.88, load: 0.78, range: 1, leaves: 0.7, shadow: 2048, plain: false },
-  { scale: 0.76, load: 0.6, range: 0.85, leaves: 0.5, shadow: 2048, plain: false },
-  { scale: 0.64, load: 0.45, range: 0.7, leaves: 0.3, shadow: 2048, plain: false },
-  { scale: 0.5, load: 0.3, range: 0.55, leaves: 0.2, shadow: 1024, plain: false },
-  { scale: 0.42, load: 0.09, range: 0.5, leaves: 0, shadow: 1024, plain: true },
+  { scale: 1, load: 1, range: 1, leaves: 1, actors: 1, shadow: 4096, plain: false },
+  { scale: 0.88, load: 0.78, range: 1, leaves: 0.7, actors: 0.85, shadow: 2048, plain: false },
+  { scale: 0.76, load: 0.6, range: 0.85, leaves: 0.5, actors: 0.7, shadow: 2048, plain: false },
+  { scale: 0.64, load: 0.45, range: 0.7, leaves: 0.3, actors: 0.55, shadow: 2048, plain: false },
+  { scale: 0.5, load: 0.3, range: 0.55, leaves: 0.2, actors: 0.4, shadow: 1024, plain: false },
+  { scale: 0.42, load: 0.09, range: 0.5, leaves: 0, actors: 0, shadow: 1024, plain: true },
 ];
 const LAST = LEVELS.length - 1;
 const FIXED: Record<Exclude<Picture, 'auto'>, number> = { high: 0, middle: 2, low: 4, least: LAST };

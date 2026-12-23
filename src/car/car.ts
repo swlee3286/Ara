@@ -17,8 +17,8 @@ export interface Pedals {
   right: boolean;
 }
 
-/** wall: 건물, 난간, 나무 같은 것, hill: 산비탈, edge: 지도 끝 */
-export type Obstacle = 'wall' | 'hill' | 'edge';
+/** wall: 건물, 난간, 나무 같은 것, hill: 산비탈, edge: 지도 끝, car: 다른 차, person: 걷는 사람 */
+export type Obstacle = 'wall' | 'hill' | 'edge' | 'car' | 'person';
 
 /** 차가 달리는 땅 */
 export interface Ground {
