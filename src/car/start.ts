@@ -6,12 +6,16 @@ import type { Pose } from './car';
 export interface Start extends Pose {
   road: number;
   lane: number;
+  /** 동네 전체에서 매긴 자리 번호. 코스 번호에 쓴다. */
+  id: number;
 }
 
 /** 차 가운데가 뒷바퀴 축보다 앞에 있는 거리 */
 const CENTER = 1.3;
 /** 교차로에서 이만큼은 떨어진 곳에 세운다. */
 const MARGIN = 9;
+/** 출발할 수 있는 자리 사이의 거리. 자리마다 네 자리 번호를 붙일 수 있게 띄엄띄엄 둔다. */
+const EVERY = 20;
 
 /** 출발할 수 있는 차로. 연결로, 지하차도와 터널, 지도 끝에 걸친 길은 뺀다. */
 function usable(map: MapData): Lane[] {
@@ -25,11 +29,40 @@ function usable(map: MapData): Lane[] {
   });
 }
 
+/** 차로 하나에 고르게 늘어놓은 자리들. first는 첫 자리의 번호 */
+interface Row {
+  lane: Lane;
+  first: number;
+  count: number;
+  length: number;
+}
+
 export class Starts {
-  private readonly lanes: Lane[];
+  private readonly rows: Row[] = [];
+  /** 자리의 수 */
+  readonly count: number;
 
   constructor(private readonly map: MapData) {
-    this.lanes = usable(map);
+    let first = 0;
+    for (const lane of usable(map)) {
+      const length = lengthOf(lane.pts) - MARGIN * 2;
+      const count = 1 + Math.max(1, Math.round(length / EVERY));
+      this.rows.push({ lane, first, count, length });
+      first += count;
+    }
+    this.count = first;
+  }
+
+  /** 번호가 가리키는 자리 */
+  at(id: number): Start | null {
+    const row = this.rows.find((r) => id >= r.first && id < r.first + r.count);
+    return row ? this.spot(row, id - row.first) : null;
+  }
+
+  private spot({ lane, first, count, length }: Row, k: number): Start {
+    const s = MARGIN + (length * k) / (count - 1);
+    const { p } = along(lane.pts, s - CENTER);
+    return { x: p[0], y: p[1], z: p[2], heading: along(lane.pts, s).heading, road: lane.road, lane: lane.id, id: first + k };
   }
 
   /**
@@ -37,22 +70,20 @@ export class Starts {
    * road를 주면 그 도로에서만, only를 주면 거기 맞는 차로에서만 찾는다.
    */
   near(p: Pt, { heading, road, only }: { heading?: number; road?: number; only?: (lane: Lane) => boolean } = {}): Start | null {
-    let best: Start | null = null;
+    let best: { row: Row; s: number } | null = null;
     let far = Infinity;
-    for (const lane of this.lanes) {
+    for (const row of this.rows) {
+      const { lane, length } = row;
       if ((road !== undefined && lane.road !== road) || (only && !only(lane))) continue;
-      const total = lengthOf(lane.pts);
-      const n = nearest(lane.pts, p);
-      const s = Math.min(total - MARGIN, Math.max(MARGIN, n.s));
-      const center = along(lane.pts, s);
+      const s = Math.min(length, Math.max(0, nearest(lane.pts, p).s - MARGIN));
+      const center = along(lane.pts, s + MARGIN);
       const d = dist(center.p, p);
       if (d >= far) continue;
       if (heading !== undefined && Math.abs(wrapAngle(center.heading - heading)) > Math.PI / 2) continue;
-      const { p: rear } = along(lane.pts, s - CENTER);
       far = d;
-      best = { x: rear[0], y: rear[1], z: rear[2], heading: center.heading, road: lane.road, lane: lane.id };
+      best = { row, s };
     }
-    return best;
+    return best && this.spot(best.row, Math.round((best.s / best.row.length) * (best.row.count - 1)));
   }
 
   /** 같은 도로의 반대 방향. 한쪽으로만 다니는 길이면 옆에 나란한 반대쪽 차도를 찾는다. */

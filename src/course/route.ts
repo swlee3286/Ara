@@ -61,6 +61,13 @@ export interface Step {
   ways: TurnKind[][];
 }
 
+/** 도로 하나에서 들어서는 차로와 나가는 차로, 그 끝에서 하는 회전. 이것을 이어 길을 만든다. */
+export interface Link {
+  enter: Lane;
+  leave: Lane;
+  turn: Turn | null;
+}
+
 export interface Route {
   legs: Leg[];
   steps: Step[];
@@ -112,8 +119,17 @@ export class Router {
     return this.groups.get(key(road, dir)) ?? [];
   }
 
+  /** 차로 끝에서 할 수 있는 회전 */
+  exitsOf(lane: Lane): readonly Turn[] {
+    return this.exits[lane.id];
+  }
+
+  lengthOf(lane: Lane): number {
+    return this.lengths[lane.id];
+  }
+
   /** 도로 위의 자리를 차로를 따라 잰 거리로 바꾼다. */
-  private inLane(lane: Lane, { road, s }: Place): number {
+  inLane(lane: Lane, { road, s }: Place): number {
     return nearest(lane.pts, along(this.map.roads[road].pts, s).p).s;
   }
 
@@ -207,7 +223,7 @@ export class Router {
 
     // 목적지에서 거꾸로 더듬어 온 길을 차례로 늘어놓는다.
     const { id: arrived, last } = end as { id: number; last: Lane };
-    const chain: { enter: Lane; leave: Lane; turn: Turn | null }[] = [];
+    const chain: Link[] = [];
     let leave = last;
     let turn: Turn | null = null;
     for (let id = arrived; id !== -1; ) {
@@ -219,7 +235,8 @@ export class Router {
     return this.build(chain, start, goal, name);
   }
 
-  private build(chain: { enter: Lane; leave: Lane; turn: Turn | null }[], start: Place, goal: Place, name: string): Route {
+  /** 정해진 차례대로 도로를 이어 길을 만든다. */
+  build(chain: readonly Link[], start: Place, goal: Place, name: string): Route {
     const { roads, junctions, lanes } = this.map;
     const path: Pt3[] = [];
     const legs: Leg[] = [];

@@ -584,7 +584,7 @@ function blockCenterline(moves: Move[]): void {
   }
 }
 
-/** 유턴 구역(게임용으로 지정): 신호가 있고 좌회전할 수 있으며, 한 번에 돌 만큼 넓은 길 */
+/** 유턴 구역(게임용으로 지정): 신호가 있고 좌회전할 수 있으며, 한쪽이 3차로 이상이고 한 번에 돌 만큼 넓은 길 */
 function findUturns(cluster: Cluster, restrictions: Map<string, Restriction[]>, forced: boolean): Move[] {
   const out: Move[] = [];
   for (const arm of cluster.arms) {
@@ -598,7 +598,7 @@ function findUturns(cluster: Cluster, restrictions: Map<string, Restriction[]>, 
     );
     const canTurnLeft = cluster.moves.some((m) => m.from === arm.in && m.kind === 'left' && !m.blocked);
     const allowed =
-      cluster.signal !== null && canTurnLeft && major(arm.cls) && inLanes >= 2 && width >= 9 && !banned;
+      cluster.signal !== null && canTurnLeft && major(arm.cls) && inLanes >= 3 && width >= 9 && !banned;
     if (allowed || forced) out.push({ from: arm.in, to: arm.out, kind: 'uturn', angle: Math.PI, blocked: null });
   }
   return out;

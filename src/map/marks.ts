@@ -46,7 +46,7 @@ export interface PaintLine {
 }
 
 /** 정지선 앞에서 차로를 바꾸지 못하게 실선으로 그리는 길이(m) */
-const SOLID: Record<Road['cls'], number> = { secondary: 40, tertiary: 30, residential: 15, unclassified: 15 };
+export const SOLID: Record<Road['cls'], number> = { secondary: 40, tertiary: 30, residential: 15, unclassified: 15 };
 /** 유턴할 수 있는 구간의 길이와 정지선에서 떨어진 거리(m) */
 export const UTURN = { length: 20, gap: 3 };
 

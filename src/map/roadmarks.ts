@@ -235,7 +235,7 @@ export function paintMarks(mesh: MeshBuilder, map: MapData): Writing[] {
     dashes(mesh, shifted(path, sideways(path), laneWidth / 2), 1, 1, 0.15, white);
   }
 
-  // 신호등이 없는 횡단보도가 가까워졌음을 알리는 마름모
+  // 신호등이 없는 횡단보도가 가까워졌음을 알리는 마름모. 횡단보도 50~60m 앞에, 다시 10~20m 더 앞에 하나씩 그린다.
   for (const c of crosswalks) {
     const road = roads[c.road];
     if (c.signal || road.shared) continue;
@@ -243,7 +243,7 @@ export function paintMarks(mesh: MeshBuilder, map: MapData): Writing[] {
       if (lane.road !== c.road) continue;
       const total = lengthOf(lane.pts);
       const s = (lane.dir === 1 ? c.s - road.trim[0] : road.length - road.trim[1] - c.s) - c.width / 2;
-      for (const back of [28, 48]) {
+      for (const back of [55, 70]) {
         if (s - back < 6 || s > total) continue;
         const at = along(lane.pts, s - back);
         if (Math.abs(at.p[2]) > 0.02) continue;
@@ -264,23 +264,20 @@ export function paintMarks(mesh: MeshBuilder, map: MapData): Writing[] {
       write('보호구역', spot, -4.9, r, way, 2.5, 2.3);
       write('어린이', spot, -1.8, r, way, 2.5, 1.8);
       limit(mesh, (f, side) => spot(f + 3.6, side + r));
-      write('30', spot, 3.6, r, way, 2.3, 1, rgb('#33343a'));
+      write('30', spot, 3.6, r, way, 2.3, 1);
     }
   }
   return writings;
 }
 
-/** 달리면서 볼 때 둥글어 보이도록 앞뒤로 길게 늘인 제한속도 동그라미 */
+/** 달리면서 볼 때 둥글어 보이도록 앞뒤로 길게 늘인 제한속도 동그라미. 붉은 노면에서는 테두리와 숫자가 희다. */
 function limit(mesh: MeshBuilder, spot: Spot): void {
   const oval = (radius: number) =>
     Array.from({ length: 28 }, (_, i) => {
       const a = (i / 28) * Math.PI * 2;
       return spot(Math.cos(a) * radius * 2.1, Math.sin(a) * radius);
     });
-  // 한 켜 안에서는 겹쳐 칠할 수 없으므로 테두리와 속을 따로 그린다.
-  const [outer, inner] = [oval(1.02), oval(0.8)];
-  mesh.polygon(outer, [inner], 0, { color: rgb('#c8322c') });
-  mesh.polygon(inner, [], 0, { color: WHITE });
+  mesh.polygon(oval(1.02), [oval(0.84)], 0, { color: WHITE });
 }
 
 function diamond(mesh: MeshBuilder, spot: Spot): void {
