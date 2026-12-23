@@ -1072,6 +1072,11 @@ kbd + kbd {
   line-height: 1.45;
 }
 
+/* 짝이 없는 마지막 것은 한 줄을 다 쓴다. */
+.buttons .mode:nth-of-type(odd):not(:has(+ .mode)) {
+  grid-column: 1 / -1;
+}
+
 /* 이 방법으로 남긴 기록 */
 .mode em {
   margin-top: 5px;

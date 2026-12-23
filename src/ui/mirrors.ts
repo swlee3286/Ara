@@ -124,7 +124,8 @@ export class Mirrors {
     const near = (way: number) => all || Math.abs(way - look) < ASIDE;
     const seen = this.list.filter(([name]) => near(Math.atan2(MIRRORS[name].at[1], MIRRORS[name].at[0]))).map(([, mirror]) => mirror);
     const rear = back !== null && near(SCREEN_WAY) ? [this.rear] : [];
-    if (!(seen.length + rear.length) || (this.plain && !all && ++this.frame % PLAIN.every)) return;
+    // 후진할 때는 '최하'에서도 쉬지 않고 그려야 카메라가 뚝뚝 끊기지 않는다.
+    if (!(seen.length + rear.length) || (this.plain && !all && back === null && ++this.frame % PLAIN.every)) return;
     if (back !== null) this.guides.bend(back);
     const one = rear.length && (!seen.length || this.turn++ % 2 === 0) ? rear : [seen[this.next++ % seen.length]];
     world.mirrored = true;

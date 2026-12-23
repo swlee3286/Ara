@@ -128,35 +128,40 @@ describe.each(['reverse', 'parallel'] as const)('%s 연습', (kind) => {
   });
 });
 
-it('늦게 알아듣고 가끔 핸들을 거꾸로 누르는 사람도 거의 다 들어간다', () => {
-  let [good, runs] = [0, 0];
-  for (const kind of ['reverse', 'parallel'] as const) {
-    for (let run = 0; run < 14; run++) {
-      const r = random(run * 131 + 7);
-      const { car, lesson } = begin(otherDrill(kind, null, r));
-      const pupil = new Pupil(0.3);
-      let [last, slip, way, hit] = ['', 0, 1, false];
-      let bump: Bump | null = null;
-      for (let t = 0; t < 200 && lesson.task.act !== 'done' && !hit; t += 1 / 60) {
-        lesson.watch(car, bump, 1 / 60);
-        const name = nameOf(lesson.task);
-        if (name !== last) {
-          last = name;
-          pupil.delay = 0.12 + r() * 0.65;
-          slip = r() < 0.1 ? 1 : 0;
-          way = r() < 0.5 ? 1 : -1;
-        }
-        const pedals: Pedals = pupil.follow(lesson.task, car, 1 / 60);
-        if (slip > 0) Object.assign(pedals, { left: way > 0, right: way < 0 });
-        slip -= 1 / 60;
-        bump = car.advance(1 / 60, pedals);
-        hit = bump !== null && bump.what !== 'curb';
-      }
-      runs++;
-      if (lesson.task.act === 'done') good++;
+/** 늦게 알아듣고 가끔 핸들을 거꾸로 누르는 사람이 한다. 다 세웠으면 걸린 시간(초), 부딪히거나 끝내지 못했으면 Infinity */
+function stumble(kind: BayKind, run: number): number {
+  const r = random(run * 131 + 7);
+  const { car, lesson } = begin(otherDrill(kind, null, r));
+  const pupil = new Pupil(0.3);
+  let [last, slip, way] = ['', 0, 1];
+  let bump: Bump | null = null;
+  for (let t = 0; t < 200; t += 1 / 60) {
+    lesson.watch(car, bump, 1 / 60);
+    if (lesson.task.act === 'done') return t;
+    const name = nameOf(lesson.task);
+    if (name !== last) {
+      last = name;
+      pupil.delay = 0.12 + r() * 0.65;
+      slip = r() < 0.1 ? 1 : 0;
+      way = r() < 0.5 ? 1 : -1;
     }
+    const pedals: Pedals = pupil.follow(lesson.task, car, 1 / 60);
+    if (slip > 0) Object.assign(pedals, { left: way > 0, right: way < 0 });
+    slip -= 1 / 60;
+    bump = car.advance(1 / 60, pedals);
+    if (bump && bump.what !== 'curb') return Infinity;
   }
-  expect(good / runs).toBeGreaterThan(0.85);
+  return Infinity;
+}
+
+describe('늦게 알아듣고 가끔 핸들을 거꾸로 누르는 사람', () => {
+  it.each(['reverse', 'parallel'] as const)('%s: 부딪히지 않고 다 들어간다', (kind) => {
+    for (let run = 0; run < 14; run++) expect(stumble(kind, run), `${run}`).toBeLessThan(90);
+  });
+
+  it('겨우 지나가는 자리에서 가라, 멈추라를 되풀이하지 않는다', () => {
+    for (const run of [78, 117]) expect(stumble('parallel', run), `${run}`).toBeLessThan(60);
+  });
 });
 
 describe('채점', () => {

@@ -38,8 +38,11 @@ export interface Hands {
 const TIME = { meter: 0.8, gear: 5, turn: 2.5, release: 0.5, again: 1.6 };
 /** 이보다 가까이 지나가면 붙은 만큼 값을 매긴다(m, m마다 초). */
 const CLOSE = { from: 0.4, weight: 12 };
-/** 이보다 가까이는 지나가지 않는다(m). 이미 더 가까이 있으면 지금보다 slack만큼 더 붙는 데까지 봐준다. */
-export const MARGIN = { most: 0.2, slack: 0.03 };
+/**
+ * 이보다 가까이는 지나가지 않는다(m). 이미 더 가까이 있으면 지금보다 slack만큼 더 붙는 데까지 봐준다.
+ * 하던 길은 조금 어긋나도 keep까지는 이어 간다. 새로 찾을 때와 똑같이 따지면 겨우 지나가는 자리에서 가라, 멈추라를 되풀이한다.
+ */
+const MARGIN = { most: 0.2, keep: 0.12, slack: 0.03 };
 /**
  * 다 들어왔을 때 옆으로 치우쳐도 되는 거리(m). 곧게 들어갈 길이 남아 있으면 가면서 바로잡을 수 있어 m마다 more씩, most까지 봐준다.
  * weight는 치우친 만큼 매기는 값. 나란히 세우는 칸은 폭이 좁아 더 꼼꼼히 맞춘다.
@@ -135,7 +138,7 @@ export class Planner {
 
   /** 처음부터 다시 찾는다. */
   find(spot: Spot, hands: Hands): Plan | null {
-    this.margin = Math.min(MARGIN.most, this.room.gap(spot, 1) - MARGIN.slack);
+    this.margin = this.allow(MARGIN.most, spot);
     const search = new Search(this, spot, hands);
     search.leads(1, 0.3);
     if (!search.best) search.wander();
@@ -144,9 +147,17 @@ export class Planner {
 
   /** 하던 것을 이어서 한다. 지금 자리에 맞게 길이만 고치고, 더는 맞지 않으면 null */
   keep({ lead, entry }: Plan, spot: Spot, hands: Hands): Plan | null {
-    this.margin = Math.min(MARGIN.most, this.room.gap(spot, 1) - MARGIN.slack);
+    this.margin = this.allow(MARGIN.keep, spot);
     const now = this.measure(lead, entry, spot, hands);
-    return now && this.polish(now, spot, hands);
+    if (!now) return null;
+    // 다듬느라 더 바짝 붙지는 않는다.
+    this.margin = Math.min(MARGIN.most, now.gap);
+    return this.polish(now, spot, hands);
+  }
+
+  /** 이 자리에서 움직일 때 가장 가까이 지나가도 되는 거리(m) */
+  private allow(most: number, spot: Spot): number {
+    return Math.min(most, this.room.gap(spot, 1) - MARGIN.slack);
   }
 
   /** 앞쪽 토막과 들어가는 방법을 이어 값을 매긴다. 부딪히거나 들어갈 수 없거나 most보다 비싸면 null */
