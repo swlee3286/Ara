@@ -32,9 +32,9 @@ const OUT = 1.05;
 /** 바둑무늬 한 칸의 크기와 줄 수 */
 const CHECK = { size: 0.17, rows: 2 };
 /** 표지를 세워 볼 자리. 도착 지점에서 앞뒤로 이만큼(m)이고, 먼저 적은 곳이 더 좋다. */
-const TRIES = [1, 2, 0, 3, -1, 4, -2, 5, -3];
+const TRIES = [1, 2, 0, 3, -1, 4, -2, 5, -3, 6, -4, 7, -5];
 /** 달려오는 운전자가 표지를 보는 거리들과, 연석에서 눈까지의 거리, 눈높이(m) */
-const LOOK = { from: [8, 13, 20, 30], in: 1.95, eye: 1.25 };
+const LOOK = { from: [8, 10, 12, 14, 17, 20, 24, 30], in: 1.95, eye: 1.25 };
 /** 가로수의 잎 덩이. 가운데의 높이와 가로, 세로 반지름(m)이고 나무의 크기에 따라 늘어난다. */
 const LEAVES = { z: 4.35, wide: 2.4, tall: 2.7 };
 
@@ -57,9 +57,9 @@ export function standOf(map: MapData, walls: Walls, plants: Cells<Plants>, { roa
   const trees = [...plants.map.values()].flatMap(({ value }) => value.street.filter(({ x, y }) => Math.hypot(x - cx, y - cy) < 40));
   const blocked = ({ p, way }: Side): number => {
     // 다른 것과 겹치는 자리는 갈 곳이 없을 때만 쓴다.
-    let count = walls.hit({ x: p[0], y: p[1], z, heading: way, front: 0.3, back: 0.3, side: BOARD.half }) ? 100 : 0;
+    let count = walls.hit({ x: p[0], y: p[1], z, heading: way, front: 0.3, back: 0.3, side: BOARD.half }) ? 1000 : 0;
     for (const eye of eyes) {
-      for (const u of [-0.8, 0, 0.8]) {
+      for (const u of [-0.8, -0.4, 0, 0.4, 0.8]) {
         const q: Pt = [p[0] + Math.sin(way) * BOARD.half * u, p[1] - Math.cos(way) * BOARD.half * u];
         const half = Math.hypot(q[0] - eye[0], q[1] - eye[1]) / 2 - 0.1;
         const post = walls.hit({ x: (eye[0] + q[0]) / 2, y: (eye[1] + q[1]) / 2, z: z + 1, heading: Math.atan2(q[1] - eye[1], q[0] - eye[0]), front: half, back: half, side: 0.02 });
