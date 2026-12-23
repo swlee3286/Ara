@@ -59,6 +59,8 @@ const LET = { after: 12, every: 24, last: 10 };
  * 지나간 뒤 앞에 남아 있어야 하는 길이(m), 비켜 가는 동안의 빠르기(m/s)
  */
 const PASS = { rest: 2.5, near: 6, gap: 0.45, short: 7, long: 24, ahead: 14, pace: 6 };
+/** 비켜 나가며 옆으로 밀려 나오는 꼬리와 옆 차로의 차 사이에 남기는 틈(m). 그 차가 그대로 지나갈 수 있어야 한다. */
+const SWING = 0.35;
 /** 운전자의 차와 맞닿을 듯 멈춰 서로 못 갈 때: 이만큼 기다렸다가(초) 이만큼까지 물러난다(m). 뒤에는 틈을 남긴다. */
 const RETREAT = { wait: 4, most: 5, pace: 1.1, gap: 0.9 };
 /** 앞길을 막은 것과 두는 틈(m). 서 있는 운전자의 차 때문에 wait초 동안 못 가면, 좁은 틈으로도 천천히 지나간다. 틈이 다시 넓어지고 last초 뒤에 평소대로 달린다. */
@@ -258,9 +260,11 @@ interface Loose {
   cos: number;
   sin: number;
   speed: number;
+  /** 비켜 가면서 곧 지나갈 자리들 */
+  next: Loose[];
 }
 
-const loosen = (car: Vehicle | null, box: Box, speed: number): Loose => ({ car, box, cos: Math.cos(box.heading), sin: Math.sin(box.heading), speed });
+const loosen = (car: Vehicle | null, box: Box, speed: number, next: Loose[] = []): Loose => ({ car, box, cos: Math.cos(box.heading), sin: Math.sin(box.heading), speed, next });
 
 /** 앞길을 막고 있는 것 */
 interface Block {
@@ -396,7 +400,7 @@ export class Cars {
     const quicker = dt > 0 ? clamp((speed - this.pace) / dt, 0, 3) : 0;
     this.pace = speed;
     this.soon = loosen(null, { ...box, front: box.front + Math.max(0, speed) * FORESEE + (quicker * FORESEE ** 2) / 2, back: box.back - Math.min(0, speed) * FORESEE }, speed);
-    this.loose = [own, ...this.list.filter((car) => Math.abs(car.lean(car.head)) + Math.abs(car.lean(car.s)) > 0.2).map((car) => loosen(car, car.box, car.speed))];
+    this.loose = [own, ...this.list.filter((car) => Math.abs(car.lean(car.head)) + Math.abs(car.lean(car.s)) > 0.2).map((car) => loosen(car, car.box, car.speed, car.still < HALT ? this.sweep(car) : []))];
     this.under = null;
     this.parked = this.queued = false;
     this.wanted = -1;
@@ -430,6 +434,20 @@ export class Cars {
     const queue = (this.on.get(strip) ?? []).some(({ car, piece }) => car.speed < 1 && car.tail - piece.from > best.s && car.tail - piece.from < best.s + 12);
     this.queued = !idle && (waiting || queue);
     this.parked = !this.queued && this.rest > PASS.rest;
+  }
+
+  /** 비켜 가는 차가 제 길이만큼 나아가는 동안 차지할 자리들 */
+  private sweep(car: Vehicle): Loose[] {
+    const { s } = car;
+    const found: Loose[] = [];
+    for (let d = 1.5; d < car.length; d += 1.5) {
+      car.s = s + d;
+      car.settle();
+      found.push(loosen(car, car.box, car.speed));
+    }
+    car.s = s;
+    car.settle();
+    return found;
   }
 
   private readonly own = new Map<number, number[]>();
@@ -672,14 +690,19 @@ export class Cars {
     for (const it of others) {
       // 가로질러 오는 운전자의 차는 곧 갈 곳까지 본다.
       const loose = !it.car && Math.abs(Math.cos(it.box.heading - car.heading)) < 0.9 ? this.soon : it;
-      const { car: other, box, cos, sin, speed } = loose;
-      if (other === car || Math.hypot(box.x - car.x, box.y - car.y) > reach + 14) continue;
-      if (other && (box.x - car.x) * Math.cos(car.heading) + (box.y - car.y) * Math.sin(car.heading) < 0) continue;
+      const { car: other, box, cos, sin, speed, next } = loose;
+      const [dx, dy] = [box.x - car.x, box.y - car.y];
+      if (other === car || Math.hypot(dx, dy) > reach + 14) continue;
+      const past = other && dx * Math.cos(car.heading) + dy * Math.sin(car.heading) < 0;
+      if (past && !car.swerve) continue;
       const most = best?.gap ?? reach;
-      const way = this.meets(car, loose, car.head, car.head + most, gap);
-      if (!way && !other) {
-        const side = this.flank(car, it.box);
-        if (side < most) best = { gap: side, speed: 0, car: null, keep: KEEP.car };
+      let way = past ? null : this.meets(car, loose, car.head, car.head + most, gap);
+      // 비켜 나가는 차는 꼬리가 반대쪽으로 밀려 나온다. 아직 그 꼬리보다 뒤에 있으면 곧 쓸고 갈 자리를 비워 둔다.
+      if (dx * cos + dy * sin > car.size.front + box.back) for (const later of next) way = this.meets(car, later, car.head, way?.s ?? car.head + most, gap) ?? way;
+      // 내가 비켜 나갈 때는 이미 옆에 있는 차가 지나갈 틈을 남긴다.
+      if (!way && (!other || car.swerve) && Math.abs(box.z - car.z) < 2.5) {
+        const side = this.flank(car, it.box, other ? SWING : 0);
+        if (side < most) best = { gap: side, speed: 0, car: other, keep: KEEP.car };
       }
       if (!way) continue;
       const toward = way.dx * cos + way.dy * sin;
@@ -688,8 +711,8 @@ export class Cars {
     return best;
   }
 
-  /** 앞은 비었지만 길을 따라 더 가면 옆구리가 box에 닿거나, 이미 닿아 있을 때 더 파고들게 되는 데까지의 거리 */
-  private flank(car: Vehicle, box: Box): number {
+  /** 앞은 비었지만 길을 따라 더 가면 옆구리가 box에 margin보다 가까워지거나, 이미 그럴 때 더 파고들게 되는 데까지의 거리 */
+  private flank(car: Vehicle, box: Box, margin: number): number {
     const now = between(car.box, box);
     if (now > 3) return Infinity;
     const { s } = car;
@@ -697,7 +720,7 @@ export class Cars {
     for (let d = 0.3; d < car.length && far === Infinity; d += 0.4) {
       car.s = s + d;
       car.settle();
-      if (between(car.box, box) < Math.min(0, now - 0.02)) far = d - 0.3;
+      if (between(car.box, box) < Math.min(margin, now - 0.02)) far = d - 0.3;
     }
     car.s = s;
     car.settle();
@@ -831,13 +854,20 @@ export class Cars {
     return Math.min(from + strip.length - (turn ? Math.max(0, this.net.hold(turn)) : 0), ...lines);
   }
 
-  /** 지금부터 to까지 가는 동안 운전자의 차에 닿는지 */
+  /** 지금부터 to까지 가는 동안 운전자의 차에 닿거나, 옆 차로에 나란히 있거나 곧 따라올 차와 너무 가까워지는지 */
   private grazes(car: Vehicle, to: number): boolean {
-    const { s, x, y, z, heading, pitch, steer } = car;
+    const { s, x, y, z, heading, pitch, steer, size } = car;
+    const [c, q] = [Math.cos(heading), Math.sin(heading)];
+    const beside = this.list.flatMap((other) => {
+      const [dx, dy] = [other.x - x, other.y - y];
+      const [ahead, side] = [dx * c + dy * q, Math.abs(dx * q - dy * c)];
+      const front = other.size.front + other.speed * 2.4;
+      return other !== car && side > 2 && side < 6 && Math.abs(other.z - z) < 2.5 && ahead - other.size.back < size.front && ahead + front > -size.back ? [{ ...other.box, front }] : [];
+    });
     let hit = false;
     for (car.s = s; car.s < to && !hit; car.s += 0.6) {
       car.settle();
-      hit = overlap(car.box, this.loose[0].box, 0.15);
+      hit = overlap(car.box, this.loose[0].box, 0.15) || beside.some((other) => overlap(car.box, other, SWING));
     }
     Object.assign(car, { s, x, y, z, heading, pitch, steer });
     return hit;

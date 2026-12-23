@@ -1,5 +1,6 @@
 /** 차가 어느 도로를 달리고 있는지 따라간다. 교차로를 지나는 동안에는 어느 길에서 들어왔는지 기억한다. */
-import { along, bezier, dist, nearest, wrapAngle } from '../map/geom';
+import { along, dist, nearest, wrapAngle } from '../map/geom';
+import { turnLine } from '../map/turnline';
 import type { Junction } from '../map/types';
 import type { Spot, Way, Ways } from './ways';
 
@@ -138,8 +139,7 @@ export class Track {
       (to) =>
         to.road.link &&
         ways.between(from, to).some((turn) => {
-          const [a, b] = [ways.map.lanes[turn.from].pts, ways.map.lanes[turn.to].pts];
-          const curve = [...bezier(a[a.length - 1], turn.ctrl, b[0], 12), ...b.slice(1)];
+          const curve = [...turnLine(ways.map, turn), ...ways.map.lanes[turn.to].pts.slice(1)];
           const { s, d } = nearest(curve, [p.x, p.y]);
           return d + Math.abs(wrapAngle(p.heading - along(curve, s).heading)) * 2 < most;
         }),

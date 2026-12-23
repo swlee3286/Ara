@@ -7,8 +7,9 @@ import type { Surface } from '../src/car/surface';
 import type { Course } from '../src/course/course';
 import { Guide } from '../src/course/guide';
 import { Router, type Leg, type Route } from '../src/course/route';
-import { along, bezier, dist, lengthOf, mix, nearest, wrapAngle } from '../src/map/geom';
+import { along, dist, lengthOf, mix, nearest, wrapAngle } from '../src/map/geom';
 import type { Shapes } from '../src/map/shapes';
+import { turnLine } from '../src/map/turnline';
 import type { MapData, Pt3 } from '../src/map/types';
 import { aroundOf, planOf } from '../src/scoring/game';
 import { Judge } from '../src/scoring/judge';
@@ -110,7 +111,7 @@ export function planDrive(ways: Ways, route: Route): Plan {
     if (leg.turn) {
       const next = lanes[leg.turn.to];
       const heading = along(leave.pts, Infinity).heading;
-      add(bezier(leave.pts[leave.pts.length - 1], leg.turn.ctrl, next.pts[0], 12));
+      add(turnLine(ways.map, leg.turn).filter((_, k) => k % 2 === 0));
       const { kind } = leg.turn;
       const bend = wrapAngle(along(next.pts, 3).heading - heading);
       const [leaving, joining] = [roads[next.road].link && !roads[leg.road].link, roads[leg.road].link && !roads[next.road].link];

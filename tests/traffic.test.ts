@@ -14,6 +14,7 @@ import { buildShapes } from '../src/map/shapes';
 import type { MapData, Pt3, Turn } from '../src/map/types';
 import { between, Cars, CROWD, overlap, Vehicle, type Driver, type Walkers } from '../src/traffic/cars';
 import { Crowd } from '../src/traffic/crowd';
+import type { Make } from '../src/traffic/makes';
 import { People, Person } from '../src/traffic/people';
 import { Net } from '../src/traffic/strips';
 import { Walks } from '../src/traffic/walks';
@@ -157,9 +158,9 @@ describe('교차로 안에 서 있는 내 차 옆을 지날 때', () => {
 const parted = (a: Turn, b: Turn): boolean => map.lanes[a.from].road !== map.lanes[b.from].road;
 
 /** turn으로 갈 차를 차로 끝에서 back만큼 앞에 두고 v로 달리게 한다. */
-function put(cars: Cars, turn: Turn, v: number, back: number, claimed: boolean): Vehicle {
+function put(cars: Cars, turn: Turn, v: number, back: number, claimed: boolean, make: Make = 'sedan'): Vehicle {
   const [lane, way, to] = [net.lane(turn.from), net.turn(turn.id), net.lane(turn.to)];
-  const car = new Vehicle('sedan', '#ffffff', cars.list.length, 0.5);
+  const car = new Vehicle(make, '#ffffff', cars.list.length, 0.5);
   const base = { claimed: false, alone: false };
   const [a, b] = [lane.strip.length, lane.strip.length + way.strip.length];
   car.chain.push({ ...base, strip: lane.strip, from: 0, lane, turn: null }, { ...base, strip: way.strip, from: a, lane: null, turn: way, claimed }, { ...base, strip: to.strip, from: b, lane: to, turn: null });
@@ -416,6 +417,53 @@ describe('내 차와 맞닿을 듯 가까운 다른 차', () => {
     });
     expect(seen).not.toBeNull();
     expect(seen!.touched).toBe(0);
+  });
+});
+
+describe('세워 둔 내 차를 비켜 가는 버스', () => {
+  /** 양옆에 같은 쪽 차로가 있고 끝에서 신호를 기다리는 가운데 차로와, 빨간불이 오래 남은 때 */
+  const scenes = map.lanes.flatMap(({ id, road, dir, index }) => {
+    const side = (d: number) => map.lanes.find((l) => l.road === road && l.dir === dir && l.index === index + d && net.open[l.id])?.id;
+    const [left, right] = [side(-1), side(1)];
+    const [line, last] = [net.lane(id).lines.at(-1), right !== undefined && net.lane(right).lines.at(-1)];
+    if (left === undefined || right === undefined || !last || !line?.ask || !last.ask || !net.forBus.open[id] || !net.forBus.open[left] || line.s < 60) return [];
+    const red = (time: number) => [0, 8, 16, 24, 32].every((t) => (['straight', 'left', 'right'] as const).every((kind) => line.ask!(kind, time + t) !== 'go' && last.ask!(kind, time + t) !== 'go'));
+    const time = Array.from({ length: 90 }, (_, t) => t * 2).find(red);
+    return time === undefined ? [] : [{ id, right, line: line.s, last: last.s, time }];
+  });
+
+  /** lane의 정지선 back미터 앞에 앞 범퍼를 두고 서 있는 차 */
+  function stand(cars: Cars, make: Make, lane: number, back: number): Vehicle {
+    const way = net.exits[lane].find((t) => t.kind === 'straight') ?? net.exits[lane][0];
+    const car = put(cars, way, 0, 0, false, make);
+    car.s = net.lane(lane).lines.at(-1)!.s - back - car.size.front;
+    car.settle();
+    return car;
+  }
+
+  // 옆 차로에 늘어선 차의 종류와 간격, 내 차와 버스 사이의 거리(m)
+  it.each([['truck', 7, 6.5], ['truck', 7, 7.5], ['bus', 13, 6.5], ['bus', 13, 8.5]] as const)('꺾어 나갈 때 밀려 나오는 꼬리가 옆 차로에 선 %s에 닿지 않고, 줄이 빠지면 지나간다 (%dm마다, 내 뒤 %fm)', (make, every, gap) => {
+    expect(scenes.length).toBeGreaterThan(5);
+    const wrong: string[] = [];
+    for (const { id, right, line, time: start } of scenes) {
+      const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
+      cars.most = 0;
+      const [x, y, z] = net.lane(id).strip.spot(line - 1 - BODY.front, [0, 0, 0]);
+      const [ax, ay] = net.lane(id).strip.spot(line - 1 - BODY.front + WHEELBASE, [0, 0, 0]);
+      const driver: Driver = { box: { x, y, z, heading: Math.atan2(ay - y, ax - x), ...BODY }, speed: 0, signal: null, idle: true };
+      for (let back = 1; back < 34; back += every) stand(cars, make, right, back);
+      const bus = stand(cars, 'bus', id, 1 + BODY.front + BODY.back + gap);
+      let past = false;
+      for (let time = 0; time < STUCK && !past; time += 0.05) {
+        cars.advance(0.05, start + time, driver, NOBODY);
+        const other = cars.list.find((car) => car !== bus && overlap(car.box, bus.box));
+        if (other || cars.hit(driver.box)) wrong.push(`${id}번 차로 ${time.toFixed(0)}초, ${other?.make ?? '내 차'}`);
+        if (other || cars.hit(driver.box)) break;
+        past = !cars.list.includes(bus) || (bus.x - x) * Math.cos(bus.heading) + (bus.y - y) * Math.sin(bus.heading) > BODY.front + bus.size.back;
+      }
+      if (!past && !wrong.at(-1)?.startsWith(`${id}번`)) wrong.push(`${id}번 차로에서 지나가지 못함`);
+    }
+    expect(wrong).toEqual([]);
   });
 });
 

@@ -2,8 +2,9 @@
  * 목적지까지 가장 빨리 가는 길을 찾는다. 차로와 차로를 잇는 길(turns)만 따라가므로 일방통행과 회전 제한이 저절로 지켜진다.
  * 그림과 상관없는 셈이라 자동 시험에서도 그대로 쓴다.
  */
-import { along, bezier, dist, lengthOf, mix, nearest, slice, wrapAngle } from '../map/geom';
+import { along, dist, lengthOf, mix, nearest, slice, wrapAngle } from '../map/geom';
 import { speedParts } from '../map/marks';
+import { turnLine } from '../map/turnline';
 import type { Lane, MapData, Pt, Pt3, Road, Turn, TurnKind } from '../map/types';
 
 /** 도로 위의 자리. s는 도로 시작점에서 잰 거리 */
@@ -295,10 +296,7 @@ export class Router {
       add(lead(enter, leave, at, Math.max(at + 0.5, to), a, b));
       legs.push({ road: enter.road, dir: enter.dir, enter: enter.index, leave: leave.index, from, to: far, s0: first ? start.s : ends[0], s1: final ? goal.s : ends[1], turn, time });
       time += (this.paces[road.id] * (to - at)) / Math.max(1, a);
-      if (turn) {
-        const next = lanes[turn.to];
-        add(bezier(leave.pts[leave.pts.length - 1], turn.ctrl, next.pts[0], 12));
-      }
+      if (turn) add(turnLine(this.map, turn).filter((_, k) => k % 2 === 0));
     });
 
     const steps: Step[] = [];
