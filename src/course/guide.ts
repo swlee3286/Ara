@@ -2,6 +2,7 @@
  * 길 안내. 차가 길을 따라가는지 지켜보며 다음에 할 일과 남은 거리를 세고, 때가 되면 말할 문장을 만든다.
  * 길을 벗어나면 새 길을 찾는다. 화면에 그리고 소리 내는 일은 하지 않는다.
  */
+import { nearest, slice } from '../map/geom';
 import type { End } from '../map/goalpost';
 import { speedParts } from '../map/marks';
 import type { RoadIndex } from '../map/roads';
@@ -30,6 +31,8 @@ const FINISH = 25;
 const SKIP = 150;
 /** 길을 벗어난 채 이만큼 달리면 새 길을 찾는다. */
 const ASTRAY = 18;
+/** 교차로에서 도는 길과 이만큼(m) 가까우면 길을 따라가는 것으로 본다. */
+const TURNING = 4;
 /** 바로 이어지는 행동으로 묶어 말하는 거리(m) */
 const CHAIN = 130;
 /** 어린이보호구역에 들어섰다고 다시 말하기까지 지나야 하는 시간(초) */
@@ -215,7 +218,7 @@ export class Guide {
     this.quiet += dt;
     if (here && !junction) this.watchLimit(this.router.map.roads[here.road], here.s);
     let text = '';
-    if (this.route) this.track(here, junction?.id ?? -1, gone);
+    if (this.route) this.track(p, here, junction?.id ?? -1, gone);
     if (this.route && !this.arrived) {
       this.retry -= dt;
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
@@ -257,8 +260,8 @@ export class Guide {
   }
 
   /** 차가 길의 어디쯤에 있는지 센다. */
-  private track(here: Spot | null, junction: number, gone: number): void {
-    const { legs } = this.route!;
+  private track(p: Pt, here: Spot | null, junction: number, gone: number): void {
+    const { legs, path } = this.route!;
     // 교차로 안에서는 가로지르는 도로 위에 있는 것처럼 보일 수 있어 바로 다음 토막까지만 살핀다.
     const ahead = Math.min(legs.length, this.at + (junction >= 0 ? 2 : 9));
     for (let i = this.at; here && i < ahead; i++) {
@@ -273,6 +276,13 @@ export class Guide {
       return;
     }
     const { turn, to } = legs[this.at];
+    // 넓거나 비스듬한 교차로에서는 도는 동안 다른 도로 위에 있는 것처럼 보일 수 있다.
+    const bend = turn && nearest(slice(path, to, legs[this.at + 1].from), p);
+    if (bend && bend.d < TURNING) {
+      this.progress = Math.max(this.progress, to + bend.s);
+      this.miss = 0;
+      return;
+    }
     if (junction >= 0 && (turn?.junction === junction || legs[this.at - 1]?.turn?.junction === junction)) {
       if (turn?.junction === junction) this.progress = to;
       this.miss = 0;

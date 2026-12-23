@@ -1,5 +1,6 @@
 /** 출발 지점. 지도에서 고른 곳과 가장 가까운 차로의 자리를 찾는다. */
 import { along, dist, lengthOf, nearest, wrapAngle } from '../map/geom';
+import { without, type Range } from '../map/marks';
 import type { Lane, MapData, Pt } from '../map/types';
 import type { Pose } from './car';
 
@@ -14,6 +15,10 @@ export interface Start extends Pose {
 const CENTER = 1.3;
 /** 교차로에서 이만큼은 떨어진 곳에 세운다. */
 const MARGIN = 9;
+/** 횡단보도와 정지선에서 차 가운데까지 떨어뜨리는 거리(m). 범퍼가 선에 닿지 않는다. */
+const CLEAR = 3.5;
+/** 이보다 짧은 구간(m)에서는 출발하지 않는다. */
+const LEAST = 4;
 /** 출발할 수 있는 자리 사이의 거리. 자리마다 네 자리 번호를 붙일 수 있게 띄엄띄엄 둔다. */
 const EVERY = 20;
 
@@ -24,16 +29,32 @@ function usable(map: MapData): Lane[] {
   return map.lanes.filter((l) => {
     const road = map.roads[l.road];
     if (road.link || l.index !== last.get(`${l.road}:${l.dir}`)) return false;
-    if (road.pts.some((p) => Math.abs(p[2]) > 0.02) || road.spans.some((s) => s.structure === 'tunnel')) return false;
-    return lengthOf(l.pts) > MARGIN * 2 + 4;
+    return road.pts.every((p) => Math.abs(p[2]) <= 0.02) && road.spans.every((s) => s.structure !== 'tunnel');
   });
 }
 
-/** 차로 하나에 고르게 늘어놓은 자리들. first는 첫 자리의 번호 */
+/** 차로에서 차를 세워 둘 수 있는 구간. 교차로에 가까운 곳과 정지선 너머, 횡단보도 위는 뺀다. 차로를 따라 잰다. */
+function clearOf({ roads, crosswalks, stopLines }: MapData, { road, dir, pts }: Lane): Range[] {
+  const length = lengthOf(pts);
+  const at = (s: number) => nearest(pts, along(roads[road].pts, s).p).s;
+  let list: Range[] = [[MARGIN, length - MARGIN]];
+  for (const c of crosswalks) {
+    if (c.road !== road) continue;
+    const s = at(c.s);
+    const [a, b] = [s - c.width / 2 - CLEAR, s + c.width / 2 + CLEAR];
+    // 교차로에 딸린 횡단보도면 교차로와 횡단보도 사이에도 세우지 않는다.
+    list = without(list, c.junction >= 0 && s < length / 2 ? 0 : a, c.junction >= 0 && s >= length / 2 ? length : b);
+  }
+  for (const l of stopLines) if (l.road === road && l.dir === dir) list = without(list, at(l.s) - CLEAR, l.junction >= 0 ? length : at(l.s) + CLEAR);
+  return list.filter(([a, b]) => b - a >= LEAST);
+}
+
+/** 차로의 한 구간에 고르게 늘어놓은 자리들. from은 구간이 시작하는 곳, first는 첫 자리의 번호 */
 interface Row {
   lane: Lane;
   first: number;
   count: number;
+  from: number;
   length: number;
 }
 
@@ -45,10 +66,11 @@ export class Starts {
   constructor(private readonly map: MapData) {
     let first = 0;
     for (const lane of usable(map)) {
-      const length = lengthOf(lane.pts) - MARGIN * 2;
-      const count = 1 + Math.max(1, Math.round(length / EVERY));
-      this.rows.push({ lane, first, count, length });
-      first += count;
+      for (const [from, to] of clearOf(map, lane)) {
+        const count = 1 + Math.max(1, Math.round((to - from) / EVERY));
+        this.rows.push({ lane, first, count, from, length: to - from });
+        first += count;
+      }
     }
     this.count = first;
   }
@@ -59,8 +81,8 @@ export class Starts {
     return row ? this.spot(row, id - row.first) : null;
   }
 
-  private spot({ lane, first, count, length }: Row, k: number): Start {
-    const s = MARGIN + (length * k) / (count - 1);
+  private spot({ lane, first, count, from, length }: Row, k: number): Start {
+    const s = from + (length * k) / (count - 1);
     const { p } = along(lane.pts, s - CENTER);
     return { x: p[0], y: p[1], z: p[2], heading: along(lane.pts, s).heading, road: lane.road, lane: lane.id, id: first + k };
   }
@@ -73,10 +95,10 @@ export class Starts {
     let best: { row: Row; s: number } | null = null;
     let far = Infinity;
     for (const row of this.rows) {
-      const { lane, length } = row;
+      const { lane, from, length } = row;
       if ((road !== undefined && lane.road !== road) || (only && !only(lane))) continue;
-      const s = Math.min(length, Math.max(0, nearest(lane.pts, p).s - MARGIN));
-      const center = along(lane.pts, s + MARGIN);
+      const s = Math.min(length, Math.max(0, nearest(lane.pts, p).s - from));
+      const center = along(lane.pts, s + from);
       const d = dist(center.p, p);
       if (d >= far) continue;
       if (heading !== undefined && Math.abs(wrapAngle(center.heading - heading)) > Math.PI / 2) continue;

@@ -86,21 +86,25 @@ export interface Trip {
   off: number;
   worst: string;
   bump: string | null;
+  /** 길 끝에 차를 세우고 시동까지 껐는지 */
+  parked: boolean;
 }
 
 interface Style {
-  /** 낼 수 있는 가장 빠른 속도(m/s) */
-  top: number;
+  /** 낼 수 있는 가장 빠른 속도(m/s). 길의 s 지점마다 다를 수 있다. */
+  top: number | ((s: number) => number);
   /** 이보다 오래 걸리면 그만둔다(초). */
   limit?: number;
   /** 움직일 때마다 알린다. */
-  watch?: (car: Car, dt: number) => void;
-  /** 길의 s 지점에서 앞을 볼 때 멈춰야 하는 곳까지의 거리(m). 멈출 곳이 없으면 Infinity */
-  stop?: (s: number, seconds: number) => number;
+  watch?: (car: Car, dt: number, s: number) => void;
+  /** 길의 s 지점에 있을 때 앞 범퍼에서 멈춰야 하는 선까지 남은 거리(m). 멈출 곳이 없으면 Infinity */
+  stop?: (s: number, car: Car, seconds: number) => number;
+  /** 길 끝에 차를 세우고 시동을 끌지 */
+  park?: boolean;
 }
 
 /** 길의 끝에 닿거나 부딪히거나 시간이 다 될 때까지 달린다. */
-export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 600, watch = () => {}, stop = () => Infinity }: Style): Trip {
+export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 600, watch = () => {}, stop = () => Infinity, park = false }: Style): Trip {
   const car = new Car(ground);
   car.place(start);
   const track = new Track(path);
@@ -111,9 +115,10 @@ export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 
   car.advance(0.5, pedals);
   car.shift('D');
   car.parking = false;
-  const trip: Trip = { distance: 0, seconds: 0, off: 0, worst: '', bump: null };
+  const fastest = typeof top === 'number' ? () => top : top;
+  const trip: Trip = { distance: 0, seconds: 0, off: 0, worst: '', bump: null, parked: false };
   let s = nearest(path.slice(0, 40), [car.x, car.y]).s;
-  while (trip.seconds < limit && s < total - 8) {
+  while (trip.seconds < limit && (s < total - 8 || (park && car.speed > 0))) {
     // 지나온 길과 겹치는 곳에서 헷갈리지 않게 바로 앞만 살핀다.
     let off = 0;
     [s, off] = track.closest(s, [car.x, car.y]);
@@ -128,23 +133,30 @@ export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 
     pedals.left = want > car.steer + slack;
     pedals.right = want < car.steer - slack;
 
-    // 앞의 굽은 정도와 멈출 곳에 맞춰 빠르기를 정한다.
-    const room = stop(s, trip.seconds);
-    let fast = Math.min(top, Math.sqrt(2 * 2.2 * Math.max(0, room - 1.5)));
+    // 앞의 굽은 정도와 제한속도, 멈출 곳에 맞춰 빠르기를 정한다.
+    const room = Math.min(stop(s, car, trip.seconds), park ? total - s : Infinity);
+    let fast = Math.sqrt(2 * 1.8 * Math.max(0, room - 1.5));
     for (let q = 0; q < 8 + car.speed * 2.6; q += 3) {
       const bend = Math.abs(wrapAngle(track.heading(s + q + 6) - track.heading(s + q))) / 6;
-      fast = Math.min(fast, Math.sqrt(SWAY / Math.max(bend, 1e-4) + 2 * 1.6 * Math.max(0, q - 3)));
+      const slow = Math.min(fastest(s + q) ** 2, SWAY / Math.max(bend, 1e-4));
+      fast = Math.min(fast, Math.sqrt(slow + 2 * 1.6 * Math.max(0, q - 3)));
     }
     pedals.gas = car.speed < fast - 0.4;
-    pedals.brake = car.speed > fast + 0.8 || room < 2;
+    pedals.brake = car.speed > fast + 0.5 || room < 2;
     const bump = car.advance(EVERY, pedals);
     trip.seconds += EVERY;
-    watch(car, EVERY);
+    watch(car, EVERY, s);
     if (bump) {
       trip.bump = `${bump.what} (${Math.round(car.x)}, ${Math.round(car.y)}) ${Math.round(bump.speed * 3.6)}km/h`;
       break;
     }
   }
   trip.distance = car.distance;
+  if (park) {
+    car.parking = true;
+    car.shift('P');
+    car.toggleEngine();
+    trip.parked = car.parked && s > total - 8;
+  }
   return trip;
 }

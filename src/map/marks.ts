@@ -67,10 +67,10 @@ export function uturnZones({ roads, lanes, turns, stopLines }: MapData): { road:
   });
 }
 
-type Range = [from: number, to: number];
+export type Range = [from: number, to: number];
 
 /** 구간들에서 [a, b]를 도려낸다. */
-const without = (list: Range[], a: number, b: number): Range[] =>
+export const without = (list: Range[], a: number, b: number): Range[] =>
   list.flatMap(([from, to]): Range[] => (b <= from || a >= to ? [[from, to]] : [[from, a], [b, to]].filter(([x, y]) => y - x > 0.2) as Range[]));
 
 /** 교차로, 횡단보도, 버스정류장에서 이만큼(m) 안에는 차를 세우지 않는다. 법으로 정한 거리(5, 10, 10m)보다 조금 넉넉하다. */
