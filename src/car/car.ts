@@ -53,6 +53,8 @@ export const TYRE = { track: 0.78, half: 0.1, reach: 0.24 };
 
 /** 앞바퀴가 가장 많이 꺾이는 각도 */
 const LOCK = 0.61;
+/** 핸들을 끝까지 돌리고 천천히 갈 때 1m마다 도는 각도(라디안) */
+export const TIGHT_TURN = Math.tan(LOCK) / WHEELBASE;
 /** 핸들을 끝까지 돌렸을 때 옆으로 쏠리는 세기(m/s²). 빠를수록 핸들이 덜 꺾이게 한다. */
 const GRIP = 4.2;
 /** 멈춰 있을 때 가속 페달을 끝까지 밟은 힘(m/s²) */
@@ -63,7 +65,7 @@ const REVERSE_LIMIT = 5.5;
 const BRAKES = 8.2;
 const PARKING_BRAKE = 3;
 /** 페달을 떼도 기어가 들어가 있으면 천천히 가는 힘과 그 빠르기 */
-const CREEP = { pull: 1, speed: 1.85 };
+export const CREEP = { pull: 1, speed: 1.85 };
 const ROLLING = 0.12;
 const AIR = 0.0004;
 /** 가속 페달을 뗐을 때 엔진이 붙잡는 힘 */
@@ -104,9 +106,11 @@ export class Car {
   pitch = 0;
   /** 달린 거리(m) */
   distance = 0;
-
   /** 핸들을 돌린 정도(-1~1). 왼쪽이 + */
-  private wheel = 0;
+  wheel = 0;
+  /** 페달을 모두 떼었을 때 저절로 굴러가는 빠르기(m/s) */
+  creep = CREEP.speed;
+
   private held = 0;
   private frontZ = 0;
   private rest = 0;
@@ -226,12 +230,12 @@ export class Car {
     let drive = -GRAVITY * Math.sin(this.pitch);
     if (engine && way) {
       const pull = way > 0 ? PULL / (1 + (v / 10) ** 2) : REVERSE_PULL * clamp((REVERSE_LIMIT - along) / 1.5, 0, 1);
-      const creep = CREEP.pull * clamp(1 - along / CREEP.speed, 0, 1);
+      const creep = CREEP.pull * clamp(1 - along / this.creep, 0, 1);
       // 브레이크를 밟는 동안에는 천천히 가려는 힘을 뺀다.
       drive += way * (pull * this.gas + creep * (1 - clamp(this.brake * 4, 0, 1)));
     }
     let hold = ROLLING + this.brake * BRAKES + (this.parking ? PARKING_BRAKE : 0) + (gear === 'P' ? 12 : 0);
-    if (engine && way && this.gas < 0.02 && along > CREEP.speed) hold += ENGINE_BRAKE;
+    if (engine && way && this.gas < 0.02 && along > this.creep) hold += ENGINE_BRAKE;
     if (Math.abs(v) < 1e-6) {
       if (Math.abs(drive) <= hold) return 0;
       return (drive - Math.sign(drive) * hold) * STEP;
