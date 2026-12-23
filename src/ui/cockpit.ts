@@ -7,11 +7,15 @@ import { simplify, type Light } from '../map/light';
 import type { MapData } from '../map/types';
 import type { Detail } from '../map/world';
 import { buildBody } from './body';
-import { buildCabin, CLUSTER, FACE, MIRRORS, SCREEN, stalk, TOWARD, type MirrorName } from './cabin';
+import { buildCabin } from './cabin';
 import { Cluster, type Dials } from './cluster';
+import { stalk } from './dash';
 import { carSkin, flatSkin, pictureSkin, type CabinLight } from './finish';
+import { buildGlass, glassSkin } from './glass';
+import { buildMarks, markSheet, markSkin } from './labels';
 import { oval, place, roundRect, type Outline } from './model';
 import { Navi } from './navi';
+import { CLUSTER, FACE, MIRRORS, SCREEN, type MirrorName } from './shell';
 import { buildWheel } from './wheel';
 
 /** 앞바퀴가 꺾이는 각도보다 핸들이 몇 배 더 돌아가는지 */
@@ -34,9 +38,13 @@ function sheet(outline: Outline, w: number, h: number, flipped = false): BufferG
 
 export class Cockpit {
   readonly scene = new Scene();
+  /** 풍경 위에 덧그리는 유리 */
+  readonly glass = new Scene();
   private readonly cluster = new Cluster();
   readonly navi: Navi;
   private readonly wheel: Mesh;
+  /** 핸들의 단추에 적힌 것과 핸들이 만드는 그림자. 핸들과 함께 돈다. */
+  private readonly keys: Mesh;
   private readonly shade: Mesh;
   private readonly lever: Mesh;
   private readonly lamps: Record<'left' | 'right', Mesh>;
@@ -47,38 +55,40 @@ export class Cockpit {
     light: Light,
     mirrors: Record<MirrorName, Texture>,
     map: MapData,
+    sharp: number,
   ) {
     const { ride } = cabin;
     this.navi = new Navi(map);
-    const inside = buildCabin();
-    for (const part of inside) cabin.block(part);
-    const skin = carSkin(light, ride, { open: cabin.bake(inside[0]), indoors: true });
-    for (const part of inside) this.add(new Mesh(part, skin), ORDER.inside);
+    const { parts, marks } = buildCabin();
+    for (const part of parts) cabin.block(part);
+    const skin = carSkin(light, ride, { open: cabin.bake(parts[0]), indoors: true });
+    for (const part of parts) this.add(new Mesh(part, skin), ORDER.inside);
+    const ink = markSkin(markSheet(sharp));
+    this.add(new Mesh(buildMarks(marks), ink), ORDER.inside);
     this.add(new Mesh(buildBody(), carSkin(light, ride, { open: 1, indoors: false })), ORDER.outside);
 
     const touch = carSkin(light, ride, { open: 0.9, indoors: true });
     const wheel = buildWheel();
-    this.shade = cabin.block(wheel);
-    this.wheel = this.add(new Mesh(wheel, touch), ORDER.wheel);
-    this.wheel.matrixAutoUpdate = false;
+    this.shade = cabin.block(wheel.shape);
+    this.wheel = this.add(new Mesh(wheel.shape, touch), ORDER.wheel);
+    this.keys = this.add(new Mesh(buildMarks(wheel.marks), ink), ORDER.wheel);
+    this.wheel.matrixAutoUpdate = this.keys.matrixAutoUpdate = false;
     this.lever = this.add(new Mesh(stalk(1), touch), ORDER.wheel);
     this.add(new Mesh(stalk(-1), touch), ORDER.wheel);
 
     for (const [name, { at, w, h, round }] of Object.entries(MIRRORS) as [MirrorName, (typeof MIRRORS)[MirrorName]][]) {
       this.add(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), pictureSkin(mirrors[name], [0.9, 0.92, 0.94])), ORDER.screens, place(at, FACE));
     }
-    this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), pictureSkin(this.cluster.texture)), ORDER.screens, place(CLUSTER.at, FACE));
-
-    const [w, h] = [SCREEN.w - 0.012, SCREEN.h - 0.012];
-    const lift = new Matrix4().makeTranslation(0, 0, 0.0004);
-    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), pictureSkin(this.navi.texture)), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
+    this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), pictureSkin(this.cluster.texture)), ORDER.screens, CLUSTER.at);
+    this.add(new Mesh(sheet(roundRect(SCREEN.w, SCREEN.h, 0.007), SCREEN.w, SCREEN.h), pictureSkin(this.navi.texture)), ORDER.screens, SCREEN.at);
+    this.glass.add(new Mesh(buildGlass(), glassSkin()));
 
     // 사이드미러에 달린 방향지시등
     const lamp = (name: 'left' | 'right') => {
       const { at, w, h } = MIRRORS[name];
       const way = name === 'left' ? -1 : 1;
-      const spot = place(at, FACE).multiply(new Matrix4().makeTranslation((w / 2 + 0.0055) * way, 0, 0.0072));
-      return this.add(new Mesh(sheet(oval(w * 0.05, h * 0.5, 3), 1, 1), flatSkin('#ffa21f')), ORDER.screens, spot);
+      const spot = place(at, FACE).multiply(new Matrix4().makeTranslation((w / 2 + 0.0042) * way, 0, 0.0108));
+      return this.add(new Mesh(sheet(oval(w * 0.034, h * 0.56, 3), 1, 1), flatSkin('#ffa21f')), ORDER.screens, spot);
     };
     this.lamps = { left: lamp('left'), right: lamp('right') };
   }
@@ -98,6 +108,7 @@ export class Cockpit {
     simplify(this.scene, plain);
     this.cabin.dark = plain;
     this.navi.rate = plain ? 6 : 15;
+    this.cluster.rate = plain ? 8 : 25;
   }
 
   /** eye는 눈의 자리, body는 차체의 자세. dt는 지난 시간(초) */
@@ -108,6 +119,7 @@ export class Cockpit {
       .setPosition(HUB)
       .multiply(new Matrix4().makeRotationZ(turn));
     this.shade.matrix.copy(this.wheel.matrix);
+    this.keys.matrix.copy(this.wheel.matrix);
     this.cabin.update(eye, body, heading, turn);
 
     const to = dials.signal === 'left' ? -FLICK : dials.signal === 'right' ? FLICK : 0;
@@ -116,6 +128,6 @@ export class Cockpit {
     this.lever.position.set(0, 0, 0.345 * (Math.cos(this.tilt) - 1)).add(new Vector3(0, -Math.sin(this.tilt) * 0.345, 0));
     this.lamps.left.visible = dials.lit === 'left';
     this.lamps.right.visible = dials.lit === 'right';
-    this.cluster.show(dials);
+    this.cluster.show(dials, dt);
   }
 }

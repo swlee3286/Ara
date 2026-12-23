@@ -227,8 +227,8 @@ describe('키보드', () => {
 describe('계기판', () => {
   it('차에 딸린 동네 지도까지 훑지 않고 보이는 것만 견준다', () => {
     const car = ready();
-    const face = faceOf({ ...car, speed: -36.4, lit: 'left' });
-    expect(face).toEqual({ speed: 36, gear: 'D', engine: true, belt: false, parking: false, lit: 'left' });
+    const face = faceOf({ ...car, speed: -36.4, lit: 'left' }, 1234);
+    expect(face).toEqual({ speed: 36, gear: 'D', engine: true, belt: false, parking: false, lit: 'left', rpm: 1250 });
   });
 });
 

@@ -6,7 +6,7 @@ import type { Pt } from '../map/types';
 export type Vec = readonly [x: number, y: number, z: number];
 
 /** 겉면의 감촉. 번호는 셰이더(finish.ts)의 표와 같은 순서이다. */
-export const FINISHES = ['soft', 'leather', 'cloth', 'metal', 'gloss', 'paint'] as const;
+export const FINISHES = ['soft', 'leather', 'cloth', 'metal', 'gloss', 'paint', 'wood', 'holes'] as const;
 export type Finish = (typeof FINISHES)[number];
 
 export interface Look {
@@ -114,6 +114,51 @@ export function pad(mesh: MeshBuilder, at: Matrix4, outline: Outline, look: Look
   }
   if (depth > bevel) rows.push(ring(0, -depth));
   net(mesh, rows, look, { ring: true });
+}
+
+/** 휘어진 면 위에 놓인, 모서리가 둥근 네모 판. at은 판의 가운데에서 오른쪽으로 a, 위로 b만큼 가고 앞으로 lift만큼 뜬 자리를 준다. */
+export function plate(
+  mesh: MeshBuilder,
+  w: number,
+  h: number,
+  r: number,
+  at: (a: number, b: number, lift: number) => Vector3,
+  look: Look,
+  { thick = 0.004, bevel = 0.0014, dome = 0, cols = 10, rows = 4 }: { thick?: number; bevel?: number; dome?: number; cols?: number; rows?: number } = {},
+): void {
+  const steps = 5;
+  const corner = Array.from({ length: steps + 1 }, (_, i) => r * (1 - Math.cos((i / steps) * (Math.PI / 2))));
+  const middle = Array.from({ length: cols - 1 }, (_, i) => r + ((w - 2 * r) * (i + 1)) / cols);
+  const across = [...corner, ...middle, ...corner.map((v) => w - v).reverse()].map((a) => a - w / 2);
+  const half = (a: number) => {
+    const past = Math.max(0, Math.abs(a) - w / 2 + r);
+    return h / 2 - r + Math.sqrt(Math.max(0, r * r - past * past));
+  };
+  /** 가장자리에서 안으로 들어온 거리만큼 둥글게 올라온다. */
+  const lift = (a: number, b: number) => {
+    const [x, y] = [Math.abs(a) - w / 2 + r, Math.abs(b) - h / 2 + r];
+    const inside = x > 0 && y > 0 ? r - Math.hypot(x, y) : r - Math.max(x, y);
+    const past = Math.max(0, bevel - inside);
+    return dome * (1 - ((2 * a) / w) ** 2) * (1 - ((2 * b) / h) ** 2) - bevel + Math.sqrt(Math.max(0, bevel * bevel - past * past));
+  };
+  const column = (a: number, sunk: boolean) => {
+    const top = half(a);
+    const down = [top, top - bevel * 0.12, top - bevel * 0.45, ...Array.from({ length: rows + 1 }, (_, i) => (top - bevel) * (1 - (2 * i) / rows)), bevel * 0.45 - top, bevel * 0.12 - top, -top];
+    return [at(a, top, -thick), ...down.map((b) => at(a, b, sunk ? -thick : lift(a, b))), at(a, -top, -thick)];
+  };
+  const all = [column(across[0], true), ...across.map((a) => column(a, false)), column(across[across.length - 1], true)];
+  net(mesh, all.reverse(), look);
+}
+
+/** 각진 작은 조각. 앞면과 네 옆면만 있다. 바람구멍의 날개나 작은 단추에 쓴다. */
+export function block(mesh: MeshBuilder, at: Matrix4, w: number, h: number, depth: number, look: Look): void {
+  const p = (x: number, y: number, z: number) => new Vector3((x * w) / 2, (y * h) / 2, z * depth).applyMatrix4(at);
+  const side = (a: Vector3, b: Vector3, c: Vector3, d: Vector3) => net(mesh, [[a, b], [c, d]], look);
+  side(p(-1, -1, 0), p(-1, 1, 0), p(1, -1, 0), p(1, 1, 0));
+  side(p(1, -1, -1), p(1, -1, 0), p(1, 1, -1), p(1, 1, 0));
+  side(p(-1, 1, -1), p(-1, 1, 0), p(-1, -1, -1), p(-1, -1, 0));
+  side(p(1, 1, -1), p(1, 1, 0), p(-1, 1, -1), p(-1, 1, 0));
+  side(p(-1, -1, -1), p(-1, -1, 0), p(1, -1, -1), p(1, -1, 0));
 }
 
 /** 두 둘레를 잇는 띠: 창틀이나 파인 곳의 벽. 앞에서 볼 때 a가 바깥, b가 안쪽이다. */

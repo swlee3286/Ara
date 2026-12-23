@@ -3,8 +3,8 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import { BODY } from '../car/car';
 import { MeshBuilder, rgb } from '../map/mesh';
 import type { Pt } from '../map/types';
-import { EYE, FACE, MIRRORS } from './cabin';
 import { bar, curve, net, oval, pad, place, rim, roundRect, type Look, type Vec } from './model';
+import { EYE, FACE, MIRRORS } from './shell';
 
 const PAINT: Look = { color: rgb('#79838e'), finish: 'paint' };
 const GLASS: Look = { color: rgb('#14181c'), finish: 'gloss' };
@@ -42,23 +42,23 @@ function hood(mesh: MeshBuilder): void {
 /** 앞유리 아래에 누워 있는 와이퍼 */
 function wipers(mesh: MeshBuilder): void {
   for (const [from, to] of [[0.36, -0.24], [-0.3, -0.92]]) {
-    const at = (t: number, up: number): Vec => [1.135 - 0.05 * t, from + (to - from) * t, -0.356 + 0.018 * t + up];
+    const at = (t: number, up: number): Vec => [1.178 - 0.05 * t, from + (to - from) * t, -0.337 + 0.026 * t + up];
     bar(mesh, steps(0, 1, 8).map((t) => at(t, 0)), 0.006, 0.0045, BLACK, { sides: 6 });
     bar(mesh, steps(0.1, 0.96, 6).map((t) => at(t, 0.008)), (t) => 0.007 - 0.003 * t, 0.004, BLACK, { sides: 6 });
   }
 }
 
-/** 사이드미러 껍데기와 문에 붙은 다리 */
+/** 사이드미러 껍데기와 문에 붙은 다리. 유리는 얇은 검은 테 안쪽에 조금 들어가 있고, 등은 차와 같은 색으로 둥글게 좁아진다. */
 function doorMirror(mesh: MeshBuilder, name: 'left' | 'right'): void {
   const { at, w, h, round } = MIRRORS[name];
   const face = place(at, FACE);
-  const behind = (m: number) => face.clone().multiply(new Matrix4().makeTranslation(0, 0, -m));
-  // 유리 둘레의 검은 테와 차와 같은 색의 등
   const edge = roundRect(w, h, round, 8);
-  rim(mesh, face, [[edge(-0.011), -0.004], [edge(-0.0105), 0.004], [edge(-0.006), 0.0065], [edge(-0.001), 0.003], [edge(0.001), -0.003]], BLACK);
-  pad(mesh, behind(0.004), (inset) => edge(-0.012 + inset), PAINT, { depth: w * 0.42, bevel: w * 0.1 });
-  const foot: Vec[] = name === 'left' ? [[0.885, 0.57, -0.205], [0.9, 0.545, -0.255], [0.93, 0.525, -0.33]] : [[1.15, -1.0, -0.26], [1.13, -1.09, -0.315], [1.09, -1.25, -0.37]];
-  bar(mesh, curve(foot, 6), (t) => 0.034 - 0.006 * Math.sin(t * Math.PI), 0.017, BLACK, { sides: 14, n: 2.6 });
+  rim(mesh, face, [[edge(-0.0074), -0.014], [edge(-0.0074), 0.004], [edge(-0.0066), 0.0084], [edge(-0.0045), 0.0104], [edge(-0.0024), 0.0098], [edge(-0.0012), 0.007], [edge(-0.0002), 0]], BLACK);
+  const back = ([inset, z]: readonly [number, number]): [Pt[], number] => [edge(inset).map(([x, y]): Pt => [x, y + z * 0.12]), z];
+  rim(mesh, face, [...[[0.05, -0.108], [0.034, -0.1], [0.016, -0.082], [0.004, -0.056], [-0.0045, -0.03], [-0.0078, -0.0145]].map((p) => back(p as [number, number]))], PAINT);
+  pad(mesh, face.clone().multiply(new Matrix4().makeTranslation(0, -0.013, -0.1078)).multiply(new Matrix4().makeRotationY(Math.PI)), (inset) => edge(0.05 + inset), PAINT, { depth: 0.001, bevel: 0.0005 });
+  const foot: Vec[] = name === 'left' ? [[0.905, 0.578, -0.2], [0.9, 0.55, -0.248], [0.915, 0.512, -0.318]] : [[1.17, -0.985, -0.262], [1.13, -1.085, -0.318], [1.07, -1.225, -0.372]];
+  bar(mesh, curve(foot, 6), (t) => 0.036 - 0.008 * Math.sin(t * Math.PI), 0.0145, BLACK, { sides: 14, n: 2.8 });
 }
 
 /** 운전석에서 내다보이는 차의 바깥쪽 */

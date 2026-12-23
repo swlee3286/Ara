@@ -9,7 +9,7 @@ import {
   BufferAttribute,
   BufferGeometry,
   Color,
-  DataTexture,
+  DataArrayTexture,
   DoubleSide,
   HalfFloatType,
   LinearFilter,
@@ -35,64 +35,134 @@ import { BRIGHT, COMPARE, DAYLIGHT, glsl, sunDirection, type Light } from '../ma
 import { LAYER, PAINT } from '../map/mesh';
 import { random } from '../map/random';
 import { SunShadow } from '../map/shadow';
+import { GLASS, LEFT, RIGHT } from './shell';
 
 /** 차 안의 밝기를 이만큼 높인다. 사람 눈은 어두운 차 안에 익숙해지지만 화면은 그러지 못한다. */
-const ADAPT = 1.9;
+const ADAPT = 2.1;
 /** 차 안에서 이리저리 튀어 어디나 조금씩 닿는 빛 */
-const AMBIENT = [0.05, 0.05, 0.052];
+const AMBIENT = [0.085, 0.082, 0.08];
 /** 차 안 그림자 지도가 담는 자리(운전자 눈에서)와 넓이 */
 const MIDDLE = new Vector3(0.62, -0.36, -0.12);
 const REACH = 1.15;
 const DENSITY = 1024;
 
 /** 감촉마다(FINISHES 순서): 결 무늬가 1m에 되풀이되는 횟수, 결의 깊이, 비치는 것의 흐림, 마주 볼 때 비치는 정도 */
-const TOUCH = `const vec4 TOUCH[6] = vec4[6](
-  vec4(15.0, 0.34, 9.0, 0.012), vec4(19.0, 0.55, 9.0, 0.02), vec4(41.0, 0.5, 9.0, 0.0),
-  vec4(0.0, 0.0, 4.0, 0.55), vec4(0.0, 0.0, 1.2, 0.040), vec4(0.0, 0.0, 1.4, 0.05));
+const TOUCH = `const vec4 TOUCH[8] = vec4[8](
+  vec4(30.0, 0.20, 9.0, 0.012), vec4(15.0, 0.50, 9.0, 0.018), vec4(26.0, 0.42, 9.0, 0.0), vec4(0.0, 0.0, 4.0, 0.55),
+  vec4(0.0, 0.0, 1.2, 0.040), vec4(0.0, 0.0, 1.4, 0.05), vec4(15.0, 0.16, 9.0, 0.02), vec4(12.5, 0.60, 9.0, 0.018));
 /** 비스듬히 볼 때 더 비치는 정도, 햇빛이 반짝이는 좁기와 세기 */
-const vec3 SHINE[6] = vec3[6](
-  vec3(0.16, 12.0, 0.035), vec3(0.2, 20.0, 0.07), vec3(0.02, 1.0, 0.0),
-  vec3(0.30, 60.0, 0.9), vec3(0.75, 500.0, 5.0), vec3(0.75, 260.0, 3.0));`;
+const vec3 SHINE[8] = vec3[8](
+  vec3(0.12, 12.0, 0.03), vec3(0.16, 20.0, 0.06), vec3(0.02, 1.0, 0.0), vec3(0.30, 60.0, 0.9),
+  vec3(0.75, 500.0, 5.0), vec3(0.75, 260.0, 3.0), vec3(0.30, 45.0, 0.12), vec3(0.14, 20.0, 0.05));
+/** 결 무늬의 번호, 무늬가 색을 바꾸는 정도, 가로로 늘인 정도 */
+const vec3 GRAIN[8] = vec3[8](
+  vec3(0.0, 0.0, 1.0), vec3(0.0, 0.16, 1.0), vec3(1.0, 0.24, 1.0), vec3(0.0), vec3(0.0), vec3(0.0), vec3(2.0, 0.75, 0.13), vec3(3.0, 0.92, 1.0));`;
 
-/** 가죽과 플라스틱의 오돌토돌한 결. 빨강과 초록에 면이 기운 정도를 담는다. */
-function grainTexture(): DataTexture {
-  const [size, cells] = [256, 28];
-  const next = random(77);
+/** 결 무늬 한 칸의 점 수 */
+const CELL = 256;
+/** 무늬의 높낮이와 진하기(0~1, 가운데가 0.5). 모두 이음매 없이 되풀이된다. */
+interface Weave {
+  high: (x: number, y: number) => number;
+  shade: (x: number, y: number) => number;
+}
+
+/** 이음매 없이 되풀이되는 부드러운 얼룩. 가로와 세로의 칸 수를 따로 정한다. */
+function stain(next: () => number, wide: number, tall: number): (x: number, y: number) => number {
+  const grid = Float32Array.from({ length: wide * tall }, next);
+  const ease = (t: number) => t * t * (3 - 2 * t);
+  return (x, y) => {
+    const [fx, fy] = [(x / CELL) * wide, (y / CELL) * tall];
+    const [i, j] = [Math.floor(fx), Math.floor(fy)];
+    const [u, v] = [ease(fx - i), ease(fy - j)];
+    const at = (a: number, b: number) => grid[((j + b) % tall) * wide + ((i + a) % wide)];
+    return (at(0, 0) * (1 - u) + at(1, 0) * u) * (1 - v) + (at(0, 1) * (1 - u) + at(1, 1) * u) * v;
+  };
+}
+
+/** 가죽: 알갱이 사이는 파이고 가운데는 둥글게 솟는다. */
+function hide(next: () => number): Weave {
+  const cells = 28;
   const seeds = Array.from({ length: cells * cells }, () => [next(), next()]);
-  const high = new Float32Array(size * size);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const [u, v] = [(x / size) * cells, (y / size) * cells];
+  const high = new Float32Array(CELL * CELL);
+  for (let y = 0; y < CELL; y++) {
+    for (let x = 0; x < CELL; x++) {
+      const [u, v] = [(x / CELL) * cells, (y / CELL) * cells];
       const [i, j] = [Math.floor(u), Math.floor(v)];
-      let [near, next2] = [9, 9];
+      let [near, second] = [9, 9];
       for (let b = -1; b <= 1; b++) {
         for (let a = -1; a <= 1; a++) {
           const [sx, sy] = seeds[((j + b + cells) % cells) * cells + ((i + a + cells) % cells)];
           const d = Math.hypot(i + a + sx - u, j + b + sy - v);
-          if (d < near) [near, next2] = [d, near];
-          else if (d < next2) next2 = d;
+          if (d < near) [near, second] = [d, near];
+          else if (d < second) second = d;
         }
       }
-      // 알갱이 사이는 파이고 가운데는 둥글게 솟는다.
-      high[y * size + x] = Math.min(1, (next2 - near) * 2.4) ** 0.6;
+      high[y * CELL + x] = Math.min(1, (second - near) * 2.4) ** 0.6;
     }
   }
-  const data = new Uint8Array(size * size * 4);
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      const at = (a: number, b: number) => high[((y + b + size) % size) * size + ((x + a + size) % size)];
-      const k = (y * size + x) * 4;
-      data[k] = 128 - (at(1, 0) - at(-1, 0)) * 150;
-      data[k + 1] = 128 - (at(0, 1) - at(0, -1)) * 150;
-      data[k + 3] = 255;
+  const at = (x: number, y: number) => high[y * CELL + x];
+  return { high: at, shade: (x, y) => at(x, y) * 0.6 + 0.06 };
+}
+
+/** 천: 가로실과 세로실이 번갈아 위로 올라온다. */
+function cloth(next: () => number): Weave {
+  const step = 4;
+  const n = CELL / step;
+  const tone = Float32Array.from({ length: n * n }, next);
+  const wool = stain(next, 64, 64);
+  const over = (x: number, y: number) => (Math.floor(x / step) + Math.floor(y / step)) % 2 === 0;
+  return {
+    high: (x, y) => Math.sin((((over(x, y) ? y : x) % step) + 0.5) * (Math.PI / step)) * 0.7 + wool(x, y) * 0.3,
+    shade: (x, y) => 0.22 + 0.34 * tone[Math.floor(y / step) * n + Math.floor(x / step)] + 0.22 * wool(x, y),
+  };
+}
+
+/** 나무: 길게 흐르는 결과 군데군데 끊긴 가는 물관 */
+function timber(next: () => number): Weave {
+  const [broad, grain, fine, pore] = [stain(next, 3, 7), stain(next, 5, 30), stain(next, 9, 92), stain(next, 26, 128)];
+  const shade = (x: number, y: number) => {
+    const wave = 0.5 + 0.5 * Math.sin((broad(x, y) * 5 + grain(x, y) * 1.3) * Math.PI * 2);
+    return Math.max(0, 0.16 + 0.26 * wave + 0.3 * grain(x, y) + 0.24 * fine(x, y) - (pore(x, y) > 0.72 ? 0.3 : 0));
+  };
+  return { high: (x, y) => 0.5 * fine(x, y) - (pore(x, y) > 0.72 ? 0.5 : 0), shade };
+}
+
+/** 구멍 뚫린 가죽과 스피커 망: 어긋나게 늘어선 작은 구멍 */
+function dots(): Weave {
+  const [wide, tall] = [16, 16];
+  const near = (x: number, y: number) => {
+    let best = 9;
+    for (const [ox, oy] of [[0, 0], [wide, 0], [0, tall], [wide, tall], [wide / 2, tall / 2]]) best = Math.min(best, Math.hypot((x % wide) - ox, (y % tall) - oy));
+    return best;
+  };
+  return { high: (x, y) => Math.min(1, near(x, y) / 3.2), shade: (x, y) => (near(x, y) < 2.1 ? 0 : 0.52) };
+}
+
+/** 겉면의 잔 결 네 가지: 가죽, 천, 나무, 구멍. 빨강과 초록에 면이 기운 정도를, 파랑에 진하기를 담는다. */
+function grainTexture(): DataArrayTexture {
+  const next = random(77);
+  const weaves = [hide(next), cloth(next), timber(next), dots()];
+  const data = new Uint8Array(CELL * CELL * 4 * weaves.length);
+  weaves.forEach(({ high, shade }, layer) => {
+    const from = layer * CELL * CELL;
+    const bumps = Float32Array.from({ length: CELL * CELL }, (_, i) => high(i % CELL, Math.floor(i / CELL)));
+    const at = (x: number, y: number) => bumps[((y + CELL) % CELL) * CELL + ((x + CELL) % CELL)];
+    for (let y = 0; y < CELL; y++) {
+      for (let x = 0; x < CELL; x++) {
+        const k = (from + y * CELL + x) * 4;
+        data[k] = Math.min(255, Math.max(0, 128 - (at(x + 1, y) - at(x - 1, y)) * 150));
+        data[k + 1] = Math.min(255, Math.max(0, 128 - (at(x, y + 1) - at(x, y - 1)) * 150));
+        data[k + 2] = Math.min(255, shade(x, y) * 255);
+        data[k + 3] = 255;
+      }
     }
-  }
-  const texture = new DataTexture(data, size, size);
+  });
+  const texture = new DataArrayTexture(data, CELL, CELL, weaves.length);
   texture.wrapS = texture.wrapT = RepeatWrapping;
   texture.magFilter = LinearFilter;
   texture.minFilter = LinearMipmapLinearFilter;
   texture.generateMipmaps = true;
-  texture.anisotropy = 2;
+  texture.anisotropy = 4;
   texture.needsUpdate = true;
   return texture;
 }
@@ -221,13 +291,13 @@ export class CabinLight {
 const OUTSIDE = /* glsl */ `
 /** way 쪽으로 창밖이 보이면 1, 차 안쪽이 보이면 0 */
 float outside(vec3 p, vec3 way) {
-  const vec3 GLASS = vec3(0.694, 0.0, 0.72);
-  float front = way.x * GLASS.x + way.z * GLASS.z;
-  float screen = front > 0.0 ? (0.56 - dot(GLASS, p)) / front : 9.0;
-  float side = ((way.y > 0.0 ? 0.5 : -1.24) - p.y) / (abs(way.y) < 0.001 ? 0.001 : way.y);
+  const vec3 PANE = vec3(${GLASS.x.toFixed(4)}, 0.0, ${GLASS.z.toFixed(4)});
+  float front = way.x * PANE.x + way.z * PANE.z;
+  float screen = front > 0.0 ? (${GLASS.at.toFixed(4)} - dot(PANE, p)) / front : 9.0;
+  float side = ((way.y > 0.0 ? ${LEFT.toFixed(3)} : ${RIGHT.toFixed(3)}) - p.y) / (abs(way.y) < 0.001 ? 0.001 : way.y);
   float t = min(screen, side);
   float z = p.z + way.z * t;
-  return t > 6.0 ? 0.0 : smoothstep(-0.42, -0.30, z) * (screen < side ? 1.0 : 1.0 - smoothstep(0.30, 0.40, z));
+  return t > 6.0 ? 0.0 : smoothstep(-0.42, -0.30, z) * (1.0 - smoothstep(screen < side ? 0.26 : 0.17, screen < side ? 0.32 : 0.25, z));
 }`;
 
 /**
@@ -254,6 +324,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       varying vec3 vSheen;
       flat varying vec4 vTouch;
       flat varying vec3 vShine;
+      flat varying vec3 vGrain;
       uniform vec3 carSun;
       ${TOUCH}
       ${indoors ? OUTSIDE : ''}
@@ -265,6 +336,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         int kind = int(${LAYER});
         vTouch = TOUCH[kind];
         vShine = SHINE[kind];
+        vGrain = GRAIN[kind];
         vOpen = ${baked ? 'texelFetch(openMap, ivec2(gl_VertexID % 256, gl_VertexID / 256), 0).rgb' : 'vec3(0.0)'};
         // 건물과 나무의 그림자는 크기가 커서 꼭짓점마다 살펴도 충분하다.
         vLit = ${sunny ? 'sunlit(carSpot + carWay * vSpot, vec3(0.0))' : '0.0'};
@@ -297,9 +369,10 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       varying vec3 vSheen;
       flat varying vec4 vTouch;
       flat varying vec3 vShine;
+      flat varying vec3 vGrain;
       uniform mat3 carWay;
       uniform vec3 carSun;
-      uniform sampler2D grainMap;
+      uniform sampler2DArray grainMap;
       uniform sampler2DShadow cabinMap;
       uniform mat4 cabinFrom;
       ${DAYLIGHT}
@@ -308,8 +381,10 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       float indoors(vec3 p, vec3 n) {
         vec3 q = (cabinFrom * vec4(p + n * 0.005, 1.0)).xyz;
         if (q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0) return 1.0;
-        const vec2 t = vec2(0.7, 0.3) / ${DENSITY}.0;
-        return 0.5 * (closer(cabinMap, vec3(q.xy + t, q.z - 0.0002)) + closer(cabinMap, vec3(q.xy - t, q.z - 0.0002)));
+        const vec2 t = vec2(1.55, 0.6) / ${DENSITY}.0;
+        q.z -= 0.0003;
+        return 0.25 * (closer(cabinMap, vec3(q.xy + t, q.z)) + closer(cabinMap, vec3(q.xy - t, q.z))
+          + closer(cabinMap, vec3(q.x + t.y, q.y - t.x, q.z)) + closer(cabinMap, vec3(q.x - t.y, q.y + t.x, q.z)));
       }
 
       ${indoors ? OUTSIDE : ''}
@@ -319,21 +394,24 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vec3 view = normalize(vSpot - cameraPosition);
         if (dot(n, view) > 0.0) n = -n;
         vec3 even = n;
+        vec3 paint = vPaint;
         bool rough = vTouch.x > 0.0;
         bool metal = vTouch.w > 0.3;
         if (rough) {
-          // 플라스틱, 가죽, 천의 잔 결
+          // 플라스틱, 가죽, 천, 나무의 잔 결
           vec3 a = abs(n);
           bool ahead = a.x > a.y && a.x > a.z;
           bool above = !ahead && a.z >= a.y;
-          vec2 g = texture2D(grainMap, (ahead ? vSpot.yz : above ? vSpot.xy : vSpot.xz) * vTouch.x).rg * 2.0 - 1.004;
-          g *= vTouch.y;
+          vec3 grain = texture(grainMap, vec3((ahead ? vSpot.yz : above ? vSpot.xy : vSpot.xz) * vTouch.x * vec2(vGrain.z, 1.0), vGrain.x)).rgb;
+          paint *= 1.0 + (grain.b * 2.0 - 1.0) * vGrain.y;
+          vec2 g = (grain.rg * 2.0 - 1.004) * vTouch.y;
           n = normalize(n + (ahead ? vec3(0.0, g) : above ? vec3(g, 0.0) : vec3(g.x, 0.0, g.y)));
         }
         float facing = max(dot(n, carSun), 0.0);
-        float lit = ${!sunny ? '0.0' : indoors ? 'facing > 0.0 && vLit > 0.0 ? vLit * indoors(vSpot, even) : 0.0' : 'vLit'};
+        // 뒷자리 창은 색이 짙어 햇빛이 덜 든다.
+        float lit = ${!sunny ? '0.0' : indoors ? 'facing > 0.0 && vLit > 0.0 ? vLit * indoors(vSpot, even) * mix(0.3, 0.85, smoothstep(-0.75, -0.45, vSpot.x)) : 0.0' : 'vLit'};
         vec3 sky = ${baked ? 'vOpen' : `skylight(carWay * n) * ${(open as number).toFixed(3)}${indoors ? ' * smoothstep(-0.95, -0.15, vSpot.z)' : ''}`};
-        vec3 c = vPaint * (SUN * facing * lit + sky) * (metal ? 0.25 : 1.0);
+        vec3 c = paint * (SUN * facing * lit + sky) * (metal ? 0.25 : 1.0);
 
         vec3 way = reflect(view, n);
         vec3 glint = vec3(0.0);
@@ -344,7 +422,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
           float graze = 1.0 - max(-dot(view, n), 0.0);
           graze *= graze * graze * graze * graze;
           vec3 image = mirrored(carWay * way, vTouch.z);
-          ${indoors ? 'image = mix(sky * 0.5, image, outside(vSpot, way));' : ''}
+          ${indoors ? 'image = mix(sky * 0.5, mix(vec3(dot(image, vec3(0.3, 0.5, 0.2))), image, 0.35), outside(vSpot, way));' : ''}
           c += (image * (vTouch.w + vShine.x * graze) + glint) * (metal ? vPaint : vec3(1.0));
         }
         gl_FragColor = vec4(shown(c), 1.0);

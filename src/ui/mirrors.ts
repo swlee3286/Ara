@@ -4,8 +4,8 @@ import { simplify, type Light } from '../map/light';
 import type { Detail, World } from '../map/world';
 import { SMOOTH } from './board';
 import { buildFlanks, buildRear } from './body';
-import { EYE, MIRRORS, type MirrorName } from './cabin';
 import { carSkin, type Ride } from './finish';
+import { EYE, MIRRORS, type MirrorName } from './shell';
 
 interface Mirror {
   camera: PerspectiveCamera;
@@ -48,6 +48,14 @@ export function inFront(renderer: WebGLRenderer, car: Scene, inner: Camera, worl
   renderer.render(car, inner);
   gl.depthRange(FRONT, 1);
   renderer.render(world, outer);
+  gl.depthRange(0, 1);
+}
+
+/** 앞유리처럼 풍경 위에 덧그리는 것. 차 안의 것에 가린 곳은 그리지 않는다. */
+export function onTop(renderer: WebGLRenderer, scene: Scene, inner: Camera): void {
+  const gl = renderer.getContext();
+  gl.depthRange(0, FRONT);
+  renderer.render(scene, inner);
   gl.depthRange(0, 1);
 }
 

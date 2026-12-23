@@ -21,13 +21,13 @@ import type { Heard } from '../sound/desk';
 import type { Driver } from '../traffic/cars';
 import { Crowd } from '../traffic/crowd';
 import { Board } from './board';
-import { EYE, GAZE } from './cabin';
 import { Cockpit } from './cockpit';
 import { CabinLight } from './finish';
 import { Hud } from './hud';
-import { aim, inFront, Mirrors } from './mirrors';
+import { aim, inFront, Mirrors, onTop } from './mirrors';
 import type { Mode } from './mode';
 import { Quality, type Picture } from './quality';
+import { EYE, GAZE } from './shell';
 import { Sound } from './sound';
 import { Voice } from './voice';
 
@@ -137,7 +137,7 @@ export class Drive {
     this.roads = shapes.roads;
     const cabin = new CabinLight(this.renderer);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
-    this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map);
+    this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map, sharp);
     this.crowd = new Crowd(shapes);
     this.around = aroundOf(this.crowd, shapes.walls);
     this.ways = new Ways(shapes.roads, shapes.signals);
@@ -420,7 +420,7 @@ export class Drive {
 
     const { lit } = this;
     const { gear, engine, belt, parking, signal } = car;
-    this.cockpit.update(outer.position, body, car.heading, car.steer, { speed: car.speed * 3.6, gear, engine, belt, parking, signal, lit }, dt);
+    this.cockpit.update(outer.position, body, car.heading, car.steer, { speed: car.speed * 3.6, gas: car.gas, gear, engine, belt, parking, signal, lit }, dt);
     this.cockpit.navi.bare = this.exam?.mode === 'real';
     this.cockpit.navi.update(car, this.guide, this.road, this.running ? dt : 0, this.stale);
     this.world.mark(this.guide.end);
@@ -432,6 +432,7 @@ export class Drive {
     this.board.draw(!this.quality.now.plain, () => {
       renderer.clear();
       inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
+      if (!this.quality.now.plain) onTop(renderer, this.cockpit.glass, inner);
     });
     this.stale = false;
   }
