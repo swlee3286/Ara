@@ -3,6 +3,7 @@ import { Matrix4, Vector3, type BufferGeometry } from 'three';
 import { MeshBuilder, rgb, WHITE, type Rgb } from '../map/mesh';
 import { MAKES, type Make } from '../traffic/makes';
 import { bar, curve, oval, pad, place, roundRect, type Look, type Vec } from '../ui/model';
+import type { Grade } from './flock';
 import { line, on, shell, type Patch, type Ring } from './shell';
 
 /**
@@ -56,6 +57,15 @@ const around = (fine: boolean, middle: number): number[] => {
   const ends = fine ? FINE : ROUGH;
   return [...ends, ...steps(1, 2, middle).slice(1), ...ends.map((f) => 3 - f).reverse().slice(1)];
 };
+/** 멀리서 볼 모양의 눈금. 덧칠하는 구역의 끝도 가장 가까운 눈금에 맞춰 면이 늘지 않게 한다. */
+const FAR = [0, 0.55, 0.95, 1.05, 1.95, 2.1, 2.5, 3];
+const snapped = (patches: readonly Patch[]): Patch[] => {
+  const near = (v: number) => FAR.reduce((a, b) => (Math.abs(b - v) < Math.abs(a - v) ? b : a));
+  return patches
+    .filter(({ side }) => !side)
+    .map((patch): Patch => ({ ...patch, t: [near(patch.t[0]), near(patch.t[1])], h: [Math.round(patch.h[0] - 0.01), Math.round(patch.h[1])] }))
+    .filter(({ t, h }) => t[0] < t[1] && h[0] < h[1]);
+};
 
 interface Design {
   /** 바닥 쪽부터 어깨선까지, 어깨선에서 유리 아래까지의 둘레 */
@@ -77,15 +87,17 @@ interface Design {
 }
 
 /** 승용차처럼 보닛, 유리, 지붕으로 된 차체 */
-function coach(mesh: MeshBuilder, { body, glass, roof, swell, windows, sash = [0.03, 0.965], patches, dome }: Design, fine: boolean): void {
+function coach(mesh: MeshBuilder, { body, glass, roof, swell, windows, sash = [0.03, 0.965], patches, dome }: Design, grade: Grade): void {
+  const [fine, far] = [grade === 'fine', grade === 'far'];
   const last = body.length - 1;
-  const ts = around(fine, fine ? 14 : 3);
+  const ts = far ? FAR : around(fine, fine ? 14 : 3);
   const whole: Patch = { t: [0, 3], h: [0, last + 2], look: PAINT };
-  const all = [
+  const list = [
     whole,
     ...windows.map(([from, to, what]): Patch => ({ t: [from, to], h: (from < 0.9 || from > 1.99 ? [0, sash[1] < 0.9 ? sash[1] : 1] : sash).map((h) => last + 1 + h) as [number, number], look: what })),
     ...patches,
   ];
+  const all = far ? snapped(list) : list;
   /** 높이가 low와 high 사이인 겉면을 만든다. */
   const layer = (at: (t: number, h: number) => Vector3, low: number, high: number, n: number) =>
     shell(mesh, (t, h) => at(t, h - low), ts, steps(low, high, n), all.filter(({ h }) => h[0] < high && h[1] > low));
@@ -101,7 +113,7 @@ function coach(mesh: MeshBuilder, { body, glass, roof, swell, windows, sash = [0
   layer((t, s) => {
     const [p, q] = [on(body[last], t), on(glass[0], t)];
     return p.clone().lerp(q, s).setZ(mix(p.z, q.z, 1 - (1 - s) ** dome));
-  }, last, last + 1, fine ? 8 : 2);
+  }, last, last + 1, fine ? 8 : far ? 1 : 2);
   // 유리
   layer((t, s) => {
     const v = on(glass[0], t).lerp(on(glass[1], t), s);
@@ -117,13 +129,14 @@ function coach(mesh: MeshBuilder, { body, glass, roof, swell, windows, sash = [0
     const [x, y] = [mix(edge.x, middle, k), edge.y * (1 - k)];
     return new Vector3(x, y, roof(x, y));
   };
-  shell(mesh, cap, ts, fine ? [0, 0.02, 0.05, 0.1, 0.2, 0.36, 0.6, 0.85, 1] : [0, 0.12, 0.5, 1], [whole]);
+  shell(mesh, cap, ts, fine ? [0, 0.02, 0.05, 0.1, 0.2, 0.36, 0.6, 0.85, 1] : far ? [0, 1] : [0, 0.12, 0.5, 1], [whole]);
 }
 
 /** 바퀴 하나. 바깥쪽 면이 y = side에 온다. 무늬 자리의 x에는 바퀴를 돌릴 세로축의 y를 적어 둔다. */
-function wheel(mesh: MeshBuilder, x: number, side: number, r: number, wide: number, fine: boolean): void {
+function wheel(mesh: MeshBuilder, x: number, side: number, r: number, wide: number, grade: Grade): void {
+  const [fine, far] = [grade === 'fine', grade === 'far'];
   const way = Math.sign(side);
-  const sides = fine ? 28 : 12;
+  const sides = fine ? 28 : far ? 8 : 12;
   const pivot = side - (way * wide) / 2;
   const [tyre, rim] = [TYRE, RIM].map((l) => l.finish as number);
   /** 바깥으로 dy만큼 나온 자리의 고리 */
@@ -148,11 +161,12 @@ function wheel(mesh: MeshBuilder, x: number, side: number, r: number, wide: numb
   const rows = fine
     ? [ring(r, -wide + 0.01, [1, 0], TYRE, tyre), ring(r, -0.025, [0.96, 0.28], TYRE, tyre), ring(r * 0.955, -0.004, [0.6, 0.8], TYRE, tyre), ring(r * 0.86, 0, [0, 1], TYRE, tyre), ring(inner, -0.008, [-0.4, 0.92], TYRE, tyre)]
     : [ring(r, -wide + 0.01, [1, 0], TYRE, tyre), ring(r, -0.01, [0.7, 0.7], TYRE, tyre), ring(inner, -0.004, [0, 1], TYRE, tyre)];
+  if (far) rows.shift();
   rows.slice(1).forEach((row, i) => join(rows[i], row));
   // 휠은 가운데로 갈수록 조금 들어간다.
   const disc = [ring(inner, -0.01, [0.2, 0.98], RIM, rim), ring(inner * 0.55, -0.03, [0.15, 0.98], RIM, rim), ring(inner * 0.02, -0.022, [0, 1], RIM, rim)];
-  join(disc[0], disc[1]);
-  join(disc[1], disc[2]);
+  if (far) disc.splice(1, 1);
+  disc.slice(1).forEach((row, i) => join(disc[i], row));
   // 바퀴 안쪽 면
   if (fine) {
     const back = [ring(r, -wide + 0.01, [0, -1], TYRE, tyre), ring(0.02, -wide + 0.01, [0, -1], TYRE, tyre)];
@@ -161,10 +175,10 @@ function wheel(mesh: MeshBuilder, x: number, side: number, r: number, wide: numb
 }
 
 /** 네 바퀴와, 바퀴 덮개 안쪽의 어두운 곳 */
-function axles(mesh: MeshBuilder, make: Make, fine: boolean, inset = 0.025): void {
+function axles(mesh: MeshBuilder, make: Make, grade: Grade, inset = 0.025): void {
   const { base, side, wheel: r } = MAKES[make];
   for (const x of [0, base]) {
-    for (const way of [1, -1]) wheel(mesh, x, way * (side - inset), r, Math.min(0.24, r * 0.66), fine);
+    for (const way of [1, -1]) wheel(mesh, x, way * (side - inset), r, Math.min(0.24, r * 0.66), grade);
     // 비스듬히 보아도 바퀴 구멍으로 건너편이 비치지 않게 구멍보다 넓게 막는다. 앞뒤 끝 쪽은 몸체 밖으로 나오지 않을 만큼만 넓힌다.
     const [out, into] = make === 'bus' ? [0.7, 0.7] : make === 'truck' ? [0.09, 0.09] : [0.09, 0.34];
     dark(mesh, x ? [x - r - into, x + r + out] : [-r - out, r + into], side - 0.27, [r * 0.5, r * 2 + 0.12]);
@@ -204,11 +218,11 @@ function sheet(mesh: MeshBuilder, at: Matrix4, w: number, h: number, what: Look,
 
 const PLATE_SIZE = [0.52, 0.11] as const;
 /** 앞뒤 번호판 */
-function plates(mesh: MeshBuilder, front: readonly [x: number, z: number], rear: readonly [x: number, z: number], lean = 0.12): void {
+function plates(mesh: MeshBuilder, grade: Grade, front: readonly [x: number, z: number], rear: readonly [x: number, z: number], lean = 0.12): void {
   for (const [[x, z], way] of [[front, 1], [rear, -1]] as const) {
     const at = place([x, 0, z], [way, 0, lean]);
     sheet(mesh, at, ...PLATE_SIZE, PLATE);
-    pad(mesh, at.clone().multiply(new Matrix4().makeTranslation(0, 0, -0.004)), roundRect(PLATE_SIZE[0] + 0.03, PLATE_SIZE[1] + 0.03, 0.012, 1), PLASTIC, { depth: 0.05, bevel: 0.003 });
+    if (grade !== 'far') pad(mesh, at.clone().multiply(new Matrix4().makeTranslation(0, 0, -0.004)), roundRect(PLATE_SIZE[0] + 0.03, PLATE_SIZE[1] + 0.03, 0.012, 1), PLASTIC, { depth: 0.05, bevel: 0.003 });
   }
 }
 
@@ -262,7 +276,7 @@ const ring = (nose: number, fore: number, aft: number, tail: number, wide: numbe
 function underside(mesh: MeshBuilder, edge: Ring): void {
   const { finish, color } = look(COAT.solid, rgb('#0b0c0d'));
   const put = (p: Vector3, way: number) => mesh.vertex([p.x, p.y * way, p.z + 0.01], [0, 0, -1], 0, 0, color, finish as number);
-  const rows = around(false, 3).map((t) => [put(on(edge, t), 1), put(on(edge, t), -1)]);
+  const rows = FAR.map((t) => [put(on(edge, t), 1), put(on(edge, t), -1)]);
   for (let i = 1; i < rows.length; i++) {
     const [[a, b], [c, d]] = [rows[i - 1], rows[i]];
     mesh.triangle(a, b, d);
@@ -276,7 +290,8 @@ const vault =
   (x: number, y = 0): number =>
     middle(x) - crown * Math.abs(y / wide) ** 3.2;
 
-function sedan(mesh: MeshBuilder, fine: boolean): void {
+function sedan(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const body = [
     ring(3.6, 3.12, -0.6, -0.99, 0.855, 0.2),
     ring(3.69, 3.17, -0.64, -1.07, 0.9, 0.3),
@@ -308,12 +323,12 @@ function sedan(mesh: MeshBuilder, fine: boolean): void {
       { t: [1.955, 2.5], h: [3.5, 4.35], look: TAIL },
       { t: [2.5, 3], h: [3.95, 4.2], look: TAIL },
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'sedan', fine);
-  plates(mesh, [3.735, 0.44], [-1.108, 0.66]);
+  axles(mesh, 'sedan', grade);
+  plates(mesh, grade, [3.735, 0.44], [-1.108, 0.66]);
   wings(mesh, 1.98, 0.83, 1.03, 0.2, fine);
-  taxiLamp(mesh, [0.86, roof(0.86)], fine);
+  taxiLamp(mesh, [0.86, roof(0.86)], grade);
   if (!fine) return;
   handles(mesh, [1.0, 0.16], () => 0.905, 0.835, PAINT);
   badges(mesh, [3.7, 0.69, 1], [-1.1, 0.94, -1]);
@@ -322,7 +337,8 @@ function sedan(mesh: MeshBuilder, fine: boolean): void {
   fin(mesh, 0.12, roof(0.12));
 }
 
-function mini(mesh: MeshBuilder, fine: boolean): void {
+function mini(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const body = [
     ring(2.92, 2.55, -0.2, -0.5, 0.745, 0.18),
     ring(2.99, 2.6, -0.24, -0.555, 0.785, 0.28),
@@ -353,10 +369,10 @@ function mini(mesh: MeshBuilder, fine: boolean): void {
       { t: [0.5, 1.09], h: [2.9, 4.15], look: HEAD },
       { t: [1.94, 2.22], h: [3.1, 4.85], look: TAIL },
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'mini', fine);
-  plates(mesh, [3.032, 0.42], [-0.592, 0.62]);
+  axles(mesh, 'mini', grade);
+  plates(mesh, grade, [3.032, 0.42], [-0.592, 0.62]);
   wings(mesh, 1.76, 0.73, 1.04, 0.18, fine);
   if (!fine) return;
   handles(mesh, [0.92, 0.1], () => 0.787, 0.85, PAINT);
@@ -366,7 +382,8 @@ function mini(mesh: MeshBuilder, fine: boolean): void {
   fin(mesh, -0.1, roof(-0.1));
 }
 
-function suv(mesh: MeshBuilder, fine: boolean): void {
+function suv(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const body = [
     ring(3.5, 3.0, -0.52, -0.9, 0.87, 0.25),
     ring(3.59, 3.06, -0.58, -0.97, 0.92, 0.37),
@@ -398,10 +415,10 @@ function suv(mesh: MeshBuilder, fine: boolean): void {
       { t: [1.95, 2.34], h: [3.05, 4.7], look: TAIL },
       { t: [2.34, 3], h: [4.05, 4.28], look: TAIL },
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'suv', fine);
-  plates(mesh, [3.636, 0.5], [-1.012, 0.74]);
+  axles(mesh, 'suv', grade);
+  plates(mesh, grade, [3.636, 0.5], [-1.012, 0.74]);
   wings(mesh, 1.93, 0.84, 1.16, 0.22, fine);
   if (!fine) return;
   handles(mesh, [1.02, 0.18], () => 0.925, 0.95, PAINT);
@@ -413,7 +430,8 @@ function suv(mesh: MeshBuilder, fine: boolean): void {
   for (const way of [1, -1]) bar(mesh, curve<Vec>([[1.02, way * 0.57, 1.6], [0.86, way * 0.58, 1.68], [0.3, way * 0.59, 1.7], [-0.32, way * 0.58, 1.66], [-0.5, way * 0.57, 1.58]], 4), 0.014, 0.012, CHROME, { sides: 8 });
 }
 
-function van(mesh: MeshBuilder, fine: boolean): void {
+function van(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const body = [
     ring(3.88, 3.38, -0.7, -1.0, 0.92, 0.2),
     ring(3.98, 3.44, -0.75, -1.07, 0.965, 0.33),
@@ -445,10 +463,10 @@ function van(mesh: MeshBuilder, fine: boolean): void {
       { t: [1.955, 2.3], h: [3.5, 4.5], look: TAIL },
       { t: [2.3, 3], h: [4.0, 4.25], look: TAIL },
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'van', fine);
-  plates(mesh, [4.036, 0.46], [-1.112, 0.68]);
+  axles(mesh, 'van', grade);
+  plates(mesh, grade, [4.036, 0.46], [-1.112, 0.68]);
   wings(mesh, 2.42, 0.89, 1.15, 0.22, fine);
   if (!fine) return;
   handles(mesh, [1.36, 1.12], () => 0.975, 0.93, PAINT);
@@ -459,7 +477,8 @@ function van(mesh: MeshBuilder, fine: boolean): void {
 }
 
 /** 1톤 트럭: 앞은 사람이 타는 칸, 뒤는 짐칸 */
-function truck(mesh: MeshBuilder, fine: boolean): void {
+function truck(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const bend = [5, 12] as const;
   const body = [
     ring(3.7, 3.42, 2.13, 2.05, 0.78, 0.34, { bend }),
@@ -487,9 +506,9 @@ function truck(mesh: MeshBuilder, fine: boolean): void {
       { t: [0.64, 1.02], h: [1.9, 3.0], look: HEAD },
       { t: [0, 0.62], h: [3.05, 4.3], look: GLASS },
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'truck', fine, 0.05);
+  axles(mesh, 'truck', grade, 0.05);
   const { back, side } = MAKES.truck;
   const [x0, x1] = [-back, 1.96];
   dark(mesh, [x0 + 0.1, 3.3], 0.4, [0.36, 0.76]);
@@ -503,7 +522,7 @@ function truck(mesh: MeshBuilder, fine: boolean): void {
     block(mesh, [x0 + 0.02, x0 + 0.06], way > 0 ? [0.5, 0.82] : [-0.82, -0.5], [0.56, 0.7], PLASTIC);
     sheet(mesh, place([x0 + 0.016, way * 0.66, 0.63], [-1, 0, 0]), 0.29, 0.11, TAIL, way > 0 ? [0, 0, 1, 1] : [1, 0, 0, 1]);
   }
-  plates(mesh, [3.79, 0.53], [x0 - 0.004, 0.62], 0);
+  plates(mesh, grade, [3.79, 0.53], [x0 - 0.004, 0.62], 0);
   wings(mesh, 3.36, 0.8, 1.38, 0.2, fine);
   load(mesh, [x0 + 0.12, x1 - 0.1], side - 0.1);
   if (!fine) return;
@@ -528,7 +547,8 @@ function load(mesh: MeshBuilder, [x0, x1]: readonly number[], side: number): voi
 }
 
 /** 시내버스. 문은 오른쪽 앞과 가운데에 있다. */
-function bus(mesh: MeshBuilder, fine: boolean): void {
+function bus(mesh: MeshBuilder, grade: Grade): void {
+  const fine = grade === 'fine';
   const bend = [6, 8] as const;
   const more = { bend, pinch: 0.01 };
   const low = line([7.5, 1.2], [7.95, 1.0]);
@@ -569,16 +589,18 @@ function bus(mesh: MeshBuilder, fine: boolean): void {
       ...door(7.5, 6.5),
       ...door(3.45, 2.25),
     ],
-  }, fine);
+  }, grade);
   underside(mesh, body[0]);
-  axles(mesh, 'bus', fine, 0.045);
-  plates(mesh, [8.062, 0.5], [-2.862, 0.92], 0);
+  axles(mesh, 'bus', grade, 0.045);
+  plates(mesh, grade, [8.062, 0.5], [-2.862, 0.92], 0);
   // 앞유리 위의 행선판과 지붕의 냉방기
   sheet(mesh, place([7.975, 0, 2.63], [1, 0, 0.05]), 1.5, 0.27, SIGN);
-  pad(mesh, place([1.4, 0, 3.2], [0, 0, 1], [1, 0, 0]), roundRect(1.7, 3, 0.2, fine ? 5 : 2), look(COAT.solid, rgb('#e6e8e8')), { depth: 0.3, bevel: 0.09 });
+  const cooler = look(COAT.solid, rgb('#e6e8e8'));
+  if (grade === 'far') block(mesh, [-0.1, 2.9], [-0.85, 0.85], [2.9, 3.2], cooler);
+  else pad(mesh, place([1.4, 0, 3.2], [0, 0, 1], [1, 0, 0]), roundRect(1.7, 3, 0.2, fine ? 5 : 2), cooler, { depth: 0.3, bevel: 0.09 });
   for (const way of [1, -1]) {
     block(mesh, [8.12, 8.2], way > 0 ? [1.2, 1.42] : [-1.42, -1.2], [1.75, 2.15], PLASTIC);
-    bar(mesh, [[7.85, way * 1.12, 2.7], [8.12, way * 1.25, 2.6], [8.16, way * 1.31, 2.1]], 0.02, 0.02, PLASTIC, { sides: 6 });
+    if (grade !== 'far') bar(mesh, [[7.85, way * 1.12, 2.7], [8.12, way * 1.25, 2.6], [8.16, way * 1.31, 2.1]], 0.02, 0.02, PLASTIC, { sides: 6 });
   }
   if (!fine) return;
   wipers(mesh, glass);
@@ -589,9 +611,13 @@ function bus(mesh: MeshBuilder, fine: boolean): void {
 const fin = (mesh: MeshBuilder, x: number, z: number): void => bar(mesh, [[x + 0.1, 0, z - 0.01], [x + 0.02, 0, z + 0.03], [x - 0.04, 0, z + 0.055]], (t) => 0.02 - 0.012 * t, (t) => 0.012 + 0.012 * t, PAINT, { sides: 6 });
 
 /** 택시의 지붕등과 앞뒤의 글자 */
-function taxiLamp(mesh: MeshBuilder, [x, z]: readonly [number, number], fine: boolean): void {
+function taxiLamp(mesh: MeshBuilder, [x, z]: readonly [number, number], grade: Grade): void {
+  if (grade === 'far') {
+    block(mesh, [x - 0.1, x + 0.1], [-0.22, 0.22], [z, z + 0.115], SIGN, EXTRA);
+    return;
+  }
   const part = new MeshBuilder();
-  pad(part, place([x, 0, z + 0.115], [0, 0, 1], [1, 0, 0]), roundRect(0.44, 0.2, 0.06, fine ? 4 : 2), SIGN, { depth: 0.12, bevel: 0.03 });
+  pad(part, place([x, 0, z + 0.115], [0, 0, 1], [1, 0, 0]), roundRect(0.44, 0.2, 0.06, grade === 'fine' ? 4 : 2), SIGN, { depth: 0.12, bevel: 0.03 });
   merge(mesh, part, EXTRA);
   for (const way of [1, -1]) sheet(mesh, place([x + way * 0.102, 0, z + 0.05], [way, 0, 0]), 0.32, 0.068, SIGN, [0, EXTRA, 1, EXTRA + 1]);
 }
@@ -607,11 +633,11 @@ function merge(mesh: MeshBuilder, part: MeshBuilder, v: number): void {
   for (let i = 0; i < index.count; i += 3) mesh.triangle(at[index.getX(i)], at[index.getX(i + 1)], at[index.getX(i + 2)]);
 }
 
-const BUILDERS: Record<Shape, (mesh: MeshBuilder, fine: boolean) => void> = { mini, sedan, suv, van, truck, bus };
+const BUILDERS: Record<Shape, (mesh: MeshBuilder, grade: Grade) => void> = { mini, sedan, suv, van, truck, bus };
 
-/** 차 한 대의 모양. fine은 가까이에서 볼 때의 고운 모양 */
-export function carShape(shape: Shape, fine: boolean): BufferGeometry {
+/** 차 한 대의 모양 */
+export function carShape(shape: Shape, grade: Grade): BufferGeometry {
   const mesh = new MeshBuilder();
-  BUILDERS[shape](mesh, fine);
+  BUILDERS[shape](mesh, grade);
   return mesh.build();
 }

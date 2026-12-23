@@ -1,11 +1,10 @@
 /** 가로수, 숲과 단지 안의 나무, 가로등을 놓을 자리 */
 import type { Cells } from './cells';
 import { along, distToSegment, insidePolygon, signedArea } from './geom';
-import { OUTSIDE } from './ground';
 import { widthOf } from './marks';
 import { random } from './random';
 import { medianGaps } from './roadmarks';
-import type { RoadIndex } from './roads';
+import { exits, type RoadIndex } from './roads';
 import type { FreeSpots } from './spots';
 import type { Terrain } from './terrain';
 import type { Crosswalk, MapData, Pt } from './types';
@@ -75,15 +74,7 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
 
   // 지도 밖이 허허벌판으로 보이지 않게 가장자리를 숲으로 두른다. 밖으로 나가는 길은 비워 둔다.
   const [west, south, east, north] = map.bounds;
-  const exits = map.junctions
-    .filter((j) => j.kind === 'edge')
-    .map((j) => {
-      const road = map.roads[Math.max(...j.arms.map((a) => Math.max(a.in, a.out)))];
-      const start = road.from === j.id;
-      const { p, heading } = along(road.pts, start ? 0 : road.length);
-      const way = heading + (start ? Math.PI : 0);
-      return { p, q: [p[0] + Math.cos(way) * OUTSIDE, p[1] + Math.sin(way) * OUTSIDE] as Pt, w: widthOf(road, map.laneWidth) / 2 + 5 };
-    });
+  const ways = exits(map);
   for (let n = 0; n < 7500; n++) {
     const out = 6 + r() ** 1.6 * 110;
     const t = r() * 2 - 1;
@@ -93,7 +84,7 @@ export function placePlants(map: MapData, roads: RoadIndex, terrain: Terrain, ce
       [west - out, t * (north + out)],
       [east + out, t * (north + out)],
     ][n % 4];
-    if (exits.some(({ p, q, w }) => distToSegment([x, y], p, q) < w) || !free(x, y, 6, 4, 0)) continue;
+    if (ways.some(({ p, q, half }) => distToSegment([x, y], p, q) < half + 5) || !free(x, y, 6, 4, 0)) continue;
     put(r() < 0.4 ? 'pine' : 'broad', x, y, 0, 0.8 + r() * 0.6);
   }
 

@@ -1,8 +1,34 @@
 /** 어떤 지점이 어느 도로 위에 있는지, 노면에서 얼마나 떨어져 있는지 찾는다. */
-import { dist, distToPolygon, distToSegment, insidePolygon } from './geom';
+import { along, dist, distToPolygon, distToSegment, insidePolygon } from './geom';
 import { Grid } from './grid';
 import { widthOf } from './marks';
 import type { Junction, MapData, Pt3, Road, Structure } from './types';
+
+/** 지도 밖으로 이어 그리는 도로의 길이 */
+const OUTSIDE = 260;
+
+/** 지도 끝에서 밖으로 이어지는 길. p에서 나가 q까지 곧게 뻗는다. */
+export interface Exit {
+  road: Road;
+  /** 도로의 시작점 쪽인지 */
+  start: boolean;
+  p: Pt3;
+  q: Pt3;
+  half: number;
+}
+
+export function exits(map: MapData): Exit[] {
+  return map.junctions
+    .filter((j) => j.kind === 'edge')
+    .map((j) => {
+      const road = map.roads[Math.max(...j.arms.map((a) => Math.max(a.in, a.out)))];
+      const start = road.from === j.id;
+      const { p, heading } = along(road.pts, start ? 0 : road.length);
+      const reach = start ? -OUTSIDE : OUTSIDE;
+      const q: Pt3 = [p[0] + Math.cos(heading) * reach, p[1] + Math.sin(heading) * reach, p[2]];
+      return { road, start, p, q, half: widthOf(road, map.laneWidth) / 2 };
+    });
+}
 
 /** 도로를 점과 점 사이로 나눈 조각 */
 export interface Piece {

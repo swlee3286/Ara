@@ -6,6 +6,7 @@ import {
   IncrementStencilOp,
   Mesh,
   NotEqualStencilFunc,
+  Object3D,
   ReplaceStencilOp,
   Scene,
   Vector3,
@@ -19,6 +20,7 @@ import {
 } from 'three';
 import { Fleet } from '../actors/fleet';
 import { Throng } from '../actors/throng';
+import { SIDES, type Side, type View } from '../actors/view';
 import type { Vehicle } from '../traffic/cars';
 import type { Person } from '../traffic/people';
 import { CELL, Cells } from './cells';
@@ -117,9 +119,10 @@ export class World {
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
   private readonly goalpost: Goalpost;
-  /** 다른 차와 걷는 사람 */
+  /** 다른 차와 걷는 사람. 앞을 볼 때 보일 것과 거울에 비칠 것을 따로 담는다. */
   private readonly fleet: Fleet;
   private readonly throng: Throng;
+  private readonly moving: Record<Side, Object3D> = { front: new Object3D(), back: new Object3D() };
   private readonly sky: Mesh;
   private readonly floor: Mesh;
   private readonly horizon: Mesh;
@@ -172,7 +175,11 @@ export class World {
 
     this.fleet = new Fleet(light, tint, MARK.shaded, sharp, ORDER);
     this.throng = new Throng(light, tint, MARK.shaded, ORDER);
-    scene.add(...this.fleet.meshes, ...this.throng.meshes);
+    for (const side of SIDES) {
+      this.moving[side].add(...[this.fleet, this.throng].flatMap((actors) => actors.flocks(side).map(({ mesh }) => mesh)));
+      scene.add(this.moving[side]);
+    }
+    this.mirrored = false;
 
     this.sheet = new Sheet(shapes.ground);
     const bare = { stencilWrite: true, stencilRef: 0, stencilFuncMask: MARK.bare, stencilFunc: NotEqualStencilFunc, stencilWriteMask: MARK.bare, stencilZPass: ZeroStencilOp };
@@ -259,6 +266,8 @@ export class World {
   /** 거울에 비칠 그림을 그리는 동안 켠다. */
   set mirrored(on: boolean) {
     for (const part of this.parts) part.object.visible = on ? part.close : part.seen;
+    this.moving.front.visible = !on;
+    this.moving.back.visible = on;
   }
 
   /** 얼마나 자세히 그릴지 바꾼다. */
@@ -276,7 +285,8 @@ export class World {
   /** 달리다가 처음 보는 구역에서 멈칫하지 않게 모든 것을 그래픽 장치에 미리 올려 둔다. */
   warm(camera: Camera): void {
     const target = new WebGLRenderTarget(4, 4, { stencilBuffer: true });
-    const moving = [...this.fleet.flocks, ...this.throng.flocks];
+    // 보는 쪽이 달라도 같은 모양과 셰이더를 쓰므로 한쪽만 올리면 된다.
+    const moving = [...this.fleet.flocks('front'), ...this.throng.flocks('front')];
     for (const { object } of this.parts) Object.assign(object, { visible: true, frustumCulled: false });
     for (const flock of moving) flock.count = 1;
     this.renderer.setRenderTarget(target);
@@ -299,11 +309,11 @@ export class World {
     this.lamps.update(time);
   }
 
-  /** 다른 차와 사람을 지금 자리에 그린다. (x, y)는 보는 자리, time은 깜빡이와 몸짓의 시계(초) */
-  populate(cars: readonly Vehicle[], people: readonly Person[], x: number, y: number, time: number): void {
+  /** 다른 차와 사람을 지금 자리에 그린다. time은 깜빡이와 몸짓의 시계(초) */
+  populate(cars: readonly Vehicle[], people: readonly Person[], view: View, time: number): void {
     const { actors, plain } = this.detail;
-    this.fleet.update(cars, x, y, time, actors, plain);
-    this.throng.update(people, x, y, time, actors, plain);
+    this.fleet.update(cars, view, time, actors, plain);
+    this.throng.update(people, view, time, actors, plain);
   }
 
   /** 차가 움직이면 하늘과 땅을 따라 옮기고, 가까운 구역만 켠다. heading은 차가 바라보는 방향 */

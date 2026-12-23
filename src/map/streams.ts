@@ -2,9 +2,9 @@
  * 개울 바닥. 지도의 물길은 선 하나뿐이라, 옆에 빈 땅이 있는 만큼 넓혀 땅보다 낮은 물길을 만든다.
  * 길이 지나는 곳에서는 끊어 길 아래로 흐르는 것처럼 보이게 한다.
  */
-import { along, centroid, dist, lengthOf } from './geom';
+import { along, centroid, dist, distToSegment, lengthOf } from './geom';
 import { Grid } from './grid';
-import type { RoadIndex } from './roads';
+import { exits, type RoadIndex } from './roads';
 import type { MapData, Pt } from './types';
 
 const STEP = 4;
@@ -33,8 +33,10 @@ export function streamBeds(map: MapData, roads: RoadIndex): StreamBed[] {
     const ys = pts.map((p) => p[1]);
     buildings.add(pts, Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys));
   }
+  const ways = exits(map);
   const free = (p: Pt): boolean => {
     if (roads.clearance(p[0], p[1], ROAD_GAP) < ROAD_GAP) return false;
+    if (ways.some((way) => distToSegment(p, way.p, way.q) < way.half + ROAD_GAP)) return false;
     let clear = true;
     buildings.each(p[0] - 3, p[1] - 3, p[0] + 3, p[1] + 3, (pts) => {
       const c = centroid(pts);

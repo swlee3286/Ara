@@ -7,6 +7,7 @@
 import { Vector3, type BufferGeometry } from 'three';
 import { MeshBuilder, rgb, WHITE, type Rgb } from '../map/mesh';
 import { net, type Look } from '../ui/model';
+import type { Grade } from './flock';
 
 /** 모형의 키(m) */
 export const TALL = 1.7;
@@ -94,6 +95,8 @@ function hair(mesh: MeshBuilder, sides: number, rows: number, wear: Wear, [front
     return [z, p[1] + (q[1] - p[1]) * t, p[2] + (q[2] - p[2]) * t, (p[3] ?? 0) * (1 - t) + (q[3] ?? 0) * t];
   };
   const top = 1.705 + thick;
+  // 줄이 적으면 첫 줄을 위로 올려야 정수리가 뾰족해지지 않는다.
+  const bow = rows < 3 ? 2.6 : 1.25;
   const grid = Array.from({ length: rows + 1 }, (_, i) =>
     Array.from({ length: sides }, (_, k) => {
       const a = ((k + 0.5) / sides) * Math.PI * 2;
@@ -101,7 +104,7 @@ function hair(mesh: MeshBuilder, sides: number, rows: number, wear: Wear, [front
       // 앞은 이마에서, 귀를 지나면서 뒤로 갈수록 길어진다.
       const end = c > 0.25 ? front + (side - front) * ease(0.85, 0.3, c) : side + (back - side) * ease(0.25, -0.45, c);
       const t = i / rows;
-      const z = i ? top - (top - end) * t ** 1.25 : top;
+      const z = i ? top - (top - end) * t ** bow : top;
       const [, wide, deep, x = 0] = at(Math.min(1.7, z));
       const grow = thick * Math.min(1, t * 3) + flare * ease(1.6, 1.4, z);
       const squeeze = i ? 1 : 0.05;
@@ -174,9 +177,40 @@ function belongings(mesh: MeshBuilder, sides: number, fine: boolean): void {
   limb(mesh, [[1.462, 0.012, 0.03, 0, 0.085], [1.38, 0.012, 0.014, 0.1, 0.04], [1.28, 0.012, 0.012, 0.122, -0.03], [1.16, 0.012, 0.014, 0.112, -0.105], [1.06, 0.012, 0.03, 0.07, -0.175]], 6, dyed('bag', 'shoulderBag', [0.6, 0.6, 0.6]), 'body');
 }
 
-/** fine은 가까이에서 볼 때의 고운 모양 */
-export function personShape(fine: boolean): BufferGeometry {
+/** 멀리서 볼 단순한 모양. 관절과 칠은 고운 모양과 같고 면이 훨씬 적다. */
+function figure(mesh: MeshBuilder): void {
+  const open = { ends: false };
+  const plain = (slices: readonly Slice[], sides: number, look: Look, part: Part, bend?: (z: number) => number) => limb(mesh, slices, sides, look, part, bend, open);
+  plain([[1.0, 0.135, 0.1], [0.82, 0.13, 0.085]], 5, dyed('bottom'), 'body');
+  plain([[1.47, 0.04, 0.04, -0.012], [1.425, 0.135, 0.085, -0.01], [1.2, 0.148, 0.116, 0.005], [0.895, 0.161, 0.125]], 6, dyed('top'), 'body');
+  plain([[1.66, 0.064, 0.082], [1.56, 0.074, 0.097, 0.004], [1.485, 0.038, 0.052, 0.02]], 6, dyed('face'), 'head');
+  hair(mesh, 6, 2, 'always', [1.655, 1.6, 1.53], 0.022);
+  hair(mesh, 6, 2, 'longHair', [1.65, 1.5, 1.36], 0.028, 'hair', 0.02);
+  hair(mesh, 6, 2, 'cap', [1.65, 1.635, 1.62], 0.036, 'bag');
+  plain([[1.666, 0.01, 0.01, 0.1], [1.655, 0.075, 0.075, 0.118]], 4, dyed('bag', 'cap'), 'head');
+  for (const [leg, arm, way] of [['leftLeg', 'leftArm', 1], ['rightLeg', 'rightArm', -1]] as const) {
+    const y = way * JOINT.legSide;
+    plain([[0.95, 0.07, 0.092, 0, y * 0.9], [0.7, 0.078, 0.09, 0.004, y], [0.47, 0.059, 0.066, 0.004, y]], 4, dyed('bottom'), leg, legBend);
+    plain([[0.49, 0.059, 0.066, 0.004, y], [0.1, 0.047, 0.055, -0.006, y]], 4, dyed('shin'), leg, legBend);
+    plain([[0.115, 0.04, 0.05, -0.008, y], [0, 0.049, 0.13, 0.057, y]], 4, dyed('shoes'), leg, () => 2);
+    const at = (out: number) => way * (JOINT.armSide + out);
+    plain([[1.42, 0.034, 0.045, -0.009, at(-0.035)], [1.36, 0.052, 0.062, -0.002, at(-0.002)], [1.13, 0.043, 0.047, 0, at(0.024)]], 4, dyed('top'), arm, armBend);
+    plain([[1.14, 0.041, 0.045, 0, at(0.024)], [0.86, 0.026, 0.03, 0.008, at(0.042)]], 4, dyed('sleeve'), arm, armBend);
+    plain([[0.88, 0.021, 0.032, 0.008, at(0.042)], [0.735, 0.013, 0.026, 0.02, at(0.036)]], 4, dyed('skin'), arm, () => 1);
+  }
+  plain([[1.0, 0.142, 0.103], [0.52, 0.215, 0.17]], 6, dyed('bottom', 'skirt'), 'cloth', (z) => ease(1.0, 0.5, z));
+  plain([[1.41, 0.06, 0.03, -0.175], [1.37, 0.135, 0.075, -0.175], [1.0, 0.12, 0.068, -0.175]], 4, dyed('bag', 'backpack'), 'body');
+  plain([[1.08, 0.03, 0.1, 0, -0.225], [0.86, 0.034, 0.12, 0, -0.225]], 4, dyed('bag', 'shoulderBag'), 'body');
+  plain([[0.72, 0.03, 0.09, 0.02, JOINT.armSide + 0.045], [0.4, 0.05, 0.13, 0.02, JOINT.armSide + 0.045]], 4, dyed('bag', 'handBag'), 'leftArm', () => 1);
+}
+
+export function personShape(grade: Grade): BufferGeometry {
   const mesh = new MeshBuilder();
+  if (grade === 'far') {
+    figure(mesh);
+    return mesh.build();
+  }
+  const fine = grade === 'fine';
   const sides = fine ? 14 : 6;
   torso(mesh, sides, fine);
   head(mesh, sides, fine);

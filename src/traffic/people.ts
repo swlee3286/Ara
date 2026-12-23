@@ -13,6 +13,8 @@ import { locate, placeOn, type Crossing, type Gate, type Path, type Side, type S
 
 /** 운전자 둘레 이만큼(m) 안에 이만큼까지 걸어 다닌다. */
 export const THRONG = { reach: 190, most: 150 };
+/** 사람이 다닐 넓이보다 이만큼 더 먼 인도까지 미리 만들어 둔다(m). */
+const SOON = 160;
 /** 이보다 멀어지면 치운다. 이미 지나온 뒤쪽은 더 가까워도 치워서 앞쪽을 북적이게 한다(m). */
 const GONE = { ahead: 215, behind: 105 };
 /** 새 사람은 운전자에게서 이만큼 떨어진 곳에 나타난다(m). 훤히 보이는 곳이면 아주 멀어야 한다. */
@@ -131,6 +133,8 @@ export class People implements Walkers {
   private readonly turns = new Map<Crossing, { since: number; until: number }>();
   private hazards: Hazard[] = [];
   private places: { walk: Place[]; cross: Place[]; stop: Place[] } = { walk: [], cross: [], stop: [] };
+  /** 곧 필요해질 조금 먼 인도. 한꺼번에 만들면 멈칫하므로 한 번에 하나씩 미리 만든다. */
+  private soon: Side[] = [];
   private middle = { x: Infinity, y: Infinity };
   private time = 0;
   private wait = 0;
@@ -157,6 +161,7 @@ export class People implements Walkers {
   advance(dt: number, time: number, driver: Driver, cars: readonly { box: Box; speed: number }[]): void {
     this.time = time;
     this.hazards = [driver, ...cars].map(({ box, speed }) => hazardOf(box, speed));
+    this.prepare(this.soon.pop());
     this.refresh(dt, driver);
     this.index();
     this.takeTurns();
@@ -704,18 +709,30 @@ export class People implements Walkers {
     return null;
   }
 
+  private prepare(side: Side | undefined): void {
+    if (!side) return;
+    this.walks.path(side);
+    for (const { crossing } of side.gates) this.walks.usable(crossing);
+  }
+
   /** 둘레에서 사람이 나타날 만한 자리를 모은다. */
   private survey({ x, y }: Box): void {
     this.middle = { x, y };
+    this.soon = [];
     const reach = THRONG.reach + 30;
+    const far = reach + SOON;
     const places: typeof this.places = { walk: [], cross: [], stop: [] };
     const { map } = this.walks;
     for (const side of this.walks.sides) {
       if (!side) continue;
       const { road } = side;
       const [a, b] = [road.pts[0], road.pts[road.pts.length - 1]];
-      if (Math.min(a[0], b[0]) - reach > x + road.length || Math.max(a[0], b[0]) + reach < x - road.length) continue;
-      if (nearest(road.pts, [x, y]).d > reach) continue;
+      if (Math.min(a[0], b[0]) - far > x + road.length || Math.max(a[0], b[0]) + far < x - road.length) continue;
+      const { d } = nearest(road.pts, [x, y]);
+      if (d > reach) {
+        if (d < far && !this.walks.ready(side)) this.soon.push(side);
+        continue;
+      }
       const path = this.walks.path(side);
       const base = { secondary: 1, tertiary: 1, residential: 0.6, unclassified: 0.35 }[road.cls] * (road.link ? 0.3 : 1);
       for (let s = 3; s < path.length; s += 9) {

@@ -356,7 +356,8 @@ export class Drive {
       .setFromAxisAngle(Z, car.heading)
       .multiply(new Quaternion().setFromAxisAngle(Y, -car.pitch - this.dive))
       .multiply(new Quaternion().setFromAxisAngle(X, this.roll));
-    const head = aim(GAZE.yaw * (1 - Math.abs(this.look) / TURN) + this.look, GAZE.pitch);
+    const yaw = GAZE.yaw * (1 - Math.abs(this.look) / TURN) + this.look;
+    const head = aim(yaw, GAZE.pitch);
     outer.position.set(EYE.x, EYE.y, EYE.z).applyQuaternion(body).add(at);
     outer.quaternion.copy(body).multiply(head);
     inner.quaternion.copy(head);
@@ -368,7 +369,8 @@ export class Drive {
     this.world.mark(this.guide.end);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
-    this.world.populate(this.crowd.cars.list, this.crowd.people.list, car.x, car.y, this.time);
+    const half = Math.atan(Math.tan((outer.fov * degrees) / 2) * outer.aspect);
+    this.world.populate(this.crowd.cars.list, this.crowd.people.list, { x: outer.position.x, y: outer.position.y, heading: car.heading, gaze: car.heading + yaw, half }, this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     this.board.draw(!this.quality.now.plain, () => {
       renderer.clear();

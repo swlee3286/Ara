@@ -15,7 +15,7 @@ import { Arcade } from './shops';
 import { buildSigns } from './signs';
 import { FreeSpots } from './spots';
 import { streamBeds } from './streams';
-import { buildStructures, type Portal } from './structures';
+import { buildStructures, CEILING, type Portal } from './structures';
 import { buildTerrain, type Terrain } from './terrain';
 import type { MapData } from './types';
 import { Walls } from './walls';
@@ -99,6 +99,25 @@ export function buildShapes(map: MapData): Shapes {
   };
 }
 
+/** 산 조각이 터널 입구 앞을 가리거나 입구 바로 뒤에서 터널 안으로 처지는지. 그런 조각을 뺀 자리는 입구 벽과 지붕이 덮는다. */
+function blocks(terrain: Terrain, portal: Portal, x: number, y: number): boolean {
+  const from = (px: number, py: number) => {
+    const [dx, dy, c, s] = [px - portal.x, py - portal.y, Math.cos(portal.heading), Math.sin(portal.heading)];
+    return [dx * c + dy * s, Math.abs(dy * c - dx * s)];
+  };
+  const [out, side] = from(x, y);
+  if (out < -30 || out > 18 || side > portal.edge + 8) return false;
+  if (out > -9 && side < portal.edge + 5) return true;
+  for (let i = -4; i <= 4; i++) {
+    for (let j = -4; j <= 4; j++) {
+      const [px, py] = [x + (i / 8) * terrain.step, y + (j / 8) * terrain.step];
+      const [far, off] = from(px, py);
+      if (far < 0 && off < portal.edge && terrain.at(px, py) < CEILING + 0.6) return true;
+    }
+  }
+  return false;
+}
+
 /** 산 겉면. 평지와 만나는 가장자리는 땅속으로 살짝 묻는다. */
 function hillMesh(terrain: Terrain, portals: Portal[]): Cells<MeshBuilder> {
   const cells = meshCells();
@@ -112,14 +131,7 @@ function hillMesh(terrain: Terrain, portals: Portal[]): Cells<MeshBuilder> {
       const corners = [[i, j], [i + 1, j], [i + 1, j + 1], [i, j + 1]];
       if (corners.every(([a, b]) => h(a, b) <= 0)) continue;
       const [x, y] = [x0 + (i + 0.5) * step, y0 + (j + 0.5) * step];
-      // 터널 입구 앞을 가리는 조각은 뺀다. 빈자리는 입구 벽과 지붕이 덮는다.
-      const hidden = portals.some((p) => {
-        const [dx, dy] = [x - p.x, y - p.y];
-        const out = dx * Math.cos(p.heading) + dy * Math.sin(p.heading);
-        const side = Math.abs(dy * Math.cos(p.heading) - dx * Math.sin(p.heading));
-        return out > -9 && out < 18 && side < p.edge + 5;
-      });
-      if (hidden) continue;
+      if (portals.some((p) => blocks(terrain, p, x, y))) continue;
       const mesh = cells.at(x, y);
       let seen = known.get(mesh);
       if (!seen) known.set(mesh, (seen = new Map()));

@@ -9,6 +9,7 @@ import { SUN } from './light';
 import { sidewalkOf, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
 import { ASPHALT, paintGaps, paintMarks, paintRed } from './roadmarks';
+import { exits } from './roads';
 import type { StreamBed } from './streams';
 import { disc, isFlat, outline, runs, strip, type StripStyle } from './strips';
 import { LAYERS, type Layer } from './layers';
@@ -47,8 +48,6 @@ const LOTS: Partial<Record<BuildingKind, { wide: number; color: Rgb; layer: Laye
 
 /** 지도 밖까지 이어지는 땅의 크기 */
 const FAR = 9000;
-/** 지도 밖으로 이어 그리는 도로의 길이 */
-export const OUTSIDE = 260;
 
 export interface Ground {
   mesh: MeshBuilder;
@@ -94,6 +93,7 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
   settle(900);
 
   // 도로는 보도, 연석, 노면 순서로 전체를 깔아야 이웃한 도로의 보도가 노면을 덮지 않는다.
+  const ways = exits(map);
   const roads = map.roads.map((road) => {
     const level = runs(road.pts, isFlat);
     const parts = level
@@ -101,12 +101,8 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
       .filter(([from, to]) => to > from)
       .map(([from, to]) => slice(road.pts, from, to));
     // 지도 끝에서 뚝 끊겨 보이지 않게 가림대 뒤로 조금 더 이어 그린다.
-    for (const [end, id] of [road.from, road.to].entries()) {
-      const { p, heading } = along(road.pts, end ? road.length : 0);
-      if (map.junctions[id].kind !== 'edge' || Math.abs(p[2]) > 0.02) continue;
-      const way = end ? 1 : -1;
-      const q: Pt3 = [p[0] + Math.cos(heading) * OUTSIDE * way, p[1] + Math.sin(heading) * OUTSIDE * way, 0];
-      parts.push(end ? [p, q] : [q, p]);
+    for (const way of ways) {
+      if (way.road === road && Math.abs(way.p[2]) < 0.02) parts.push(way.start ? [way.q, way.p] : [way.p, way.q]);
     }
     const ends = [road.from, road.to].map((id, end) => {
       const p = road.pts[end === 0 ? 0 : road.pts.length - 1];

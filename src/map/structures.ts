@@ -24,7 +24,7 @@ const SHOULDER = 0.7;
 /** 지하차도 옆벽이 땅 위로 올라온 높이 */
 const PARAPET = 0.9;
 /** 지하차도와 터널 안의 천장 높이 */
-const CEILING = 4.9;
+export const CEILING = 4.9;
 /** 터널 입구 벽이 옆으로 뻗은 길이 */
 const WING = 11;
 
@@ -367,7 +367,11 @@ function tunnel(map: MapData, roads: RoadIndex, road: Road, span: Span, cells: C
     const mouth = CEILING + 0.4;
     // 왕복 분리 도로의 안쪽은 반대편 터널과 가까워 날개벽을 짧게 하고, 벽을 나눠 쓰면 만들지 않는다.
     const wing = !road.dual ? WING : inner < edge ? 0 : Math.max(1, Math.min(WING, road.dual / 2 - edge));
-    const [el, er] = out === -1 ? [-inner, edge] : [-edge, inner];
+    // 두 터널이 벽을 나눠 쓰는 입구는 사이가 벌어지지 않게 한가운데까지 막는다.
+    const others = [...roads.near(p[0], p[1], edge * 2)].filter((o) => o.road !== road && o.structure === 'tunnel');
+    const middle = inner < edge ? Math.min(edge, ...others.map((o) => distToSegment(p, o.a, o.b) / 2)) : inner;
+    const [el, er] = out === -1 ? [-middle, edge] : [-edge, middle];
+    if (middle > inner) wall(mesh, spot(out === -1 ? el : inner), spot(out === -1 ? -inner : er), [0, 0], [mouth, mouth], STONE, 'stone');
     const [wl, wr] = out === -1 ? [el - wing, er + WING] : [el - WING, er + wing];
     const lid = (a: number, b: number, ha: number, hb: number) =>
       mesh.quad([[...spot(a), ha], [...spot(b), hb], [...spot(b, 1), hb], [...spot(a, 1), ha]], { color: shade(STONE, 1.15) });

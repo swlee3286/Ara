@@ -175,6 +175,11 @@ export class Walks {
     return made;
   }
 
+  /** 이미 만들어 둔 인도인지 */
+  ready(side: Side): boolean {
+    return this.paths.has(side.id);
+  }
+
   /** 연석의 점들. 끝에 모퉁이를 이어 붙인다. */
   private kerb({ road, dir, next }: Side): { pts: Pt3[]; corner: number } {
     const half = widthOf(road, this.map.laneWidth) / 2;
@@ -268,19 +273,26 @@ export class Walks {
   private gapsAt(x: number, y: number, nx: number, ny: number, most: number): [number, number][] {
     const walls: Wall[] = [];
     const [ex, ey] = [x + nx * most, y + ny * most];
-    this.walls.within(Math.min(x, ex) - 1.2, Math.min(y, ey) - 1.2, Math.max(x, ex) + 1.2, Math.max(y, ey) + 1.2, (wall) => {
-      if (wall.low < 1.6 && wall.high > 0.3) walls.push(wall);
+    const [x0, x1, y0, y1] = [Math.min(x, ex) - 1.2, Math.max(x, ex) + 1.2, Math.min(y, ey) - 1.2, Math.max(y, ey) + 1.2];
+    this.walls.within(x0, y0, x1, y1, (wall) => {
+      const { a, b, radius: r } = wall;
+      const off = Math.max(a[0], b[0]) + r < x0 || Math.min(a[0], b[0]) - r > x1 || Math.max(a[1], b[1]) + r < y0 || Math.min(a[1], b[1]) - r > y1;
+      if (!off && wall.low < 1.6 && wall.high > 0.3) walls.push(wall);
     });
     const [tx, ty] = [(-ny * STEP) / 2, (nx * STEP) / 2];
     // 옆에 다른 도로가 붙어 있는 곳만 그 노면을 피한다.
     const busy = this.onRoad(ex, ey) || this.onRoad((x + ex) / 2, (y + ey) / 2) || this.onRoad(x + nx * EDGE.kerb, y + ny * EDGE.kerb);
     const found: [number, number][] = [];
+    const fine = 0.12;
+    if (!walls.length && !busy) {
+      const to = EDGE.kerb + Math.floor((most - EDGE.kerb) / fine) * fine;
+      return to - EDGE.kerb > SLIM ? [[EDGE.kerb, to]] : [];
+    }
     let from = -1;
     const close = (to: number) => {
       if (from >= 0 && to - from > SLIM) found.push([from, to]);
       from = -1;
     };
-    const fine = 0.12;
     let d = EDGE.kerb;
     for (; d <= most; d += fine) {
       const p = [x + nx * d, y + ny * d];
