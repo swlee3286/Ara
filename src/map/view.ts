@@ -84,13 +84,14 @@ export class View {
     this.onChange();
   }
 
-  /** 점들이 모두 보이게 옮긴다. 둘레에 margin만큼(픽셀) 남긴다. */
-  fit(pts: readonly (readonly number[])[], margin: number): void {
+  /** 점들이 모두 보이게 옮긴다. 위, 오른쪽, 아래, 왼쪽에 margin만큼(픽셀) 남긴다. */
+  fit(pts: readonly (readonly number[])[], [top, right, bottom, left]: readonly [number, number, number, number]): void {
     const xs = pts.map((p) => p[0]);
     const ys = pts.map((p) => p[1]);
     const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
-    const k = Math.min((this.width - margin * 2) / Math.max(1, x1 - x0), (this.height - margin * 2) / Math.max(1, y1 - y0), 2);
-    this.flyTo([(x0 + x1) / 2, (y0 + y1) / 2], Math.max(0.02, k));
+    const k = Math.min((this.width - left - right) / Math.max(1, x1 - x0), (this.height - top - bottom) / Math.max(1, y1 - y0), 2);
+    const zoom = Math.max(this.minZoom, k);
+    this.flyTo([(x0 + x1) / 2 + (right - left) / 2 / zoom, (y0 + y1) / 2 + (top - bottom) / 2 / zoom], zoom);
   }
 
   flyTo(p: Pt, k: number): void {
@@ -118,8 +119,10 @@ export class View {
   private clamp(): void {
     const { camera, half } = this;
     camera.k = Math.min(MAX_ZOOM, Math.max(this.minZoom, camera.k));
-    camera.x = Math.min(half[0], Math.max(-half[0], camera.x));
-    camera.y = Math.min(half[1], Math.max(-half[1], camera.y));
+    // 지도 끝에 있는 것도 화면 한쪽의 글상자를 비켜 보일 수 있게 조금 더 옮겨 간다.
+    const [w, h] = [half[0] + this.width / 4 / camera.k, half[1] + this.height / 4 / camera.k];
+    camera.x = Math.min(w, Math.max(-w, camera.x));
+    camera.y = Math.min(h, Math.max(-h, camera.y));
   }
 
   private down(e: PointerEvent): void {

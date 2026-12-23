@@ -19,6 +19,7 @@ const BAR = 0.5;
 const LINES: Record<PaintLine['kind'], { color: Rgb; width: number; dash?: [on: number, off: number] }> = {
   center: { color: YELLOW, width: 0.15 },
   edge: { color: YELLOW, width: 0.15 },
+  side: { color: WHITE, width: 0.15 },
   solid: { color: WHITE, width: 0.15 },
   lane: { color: WHITE, width: 0.15, dash: [3, 5] },
   uturn: { color: WHITE, width: 0.36, dash: [0.8, 0.8] },

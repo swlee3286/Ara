@@ -14,19 +14,30 @@ const LIMIT = 2;
 /** 끊긴 뒤 다시 열기까지 브라우저가 그래픽 장치를 되살릴 틈(1000분의 1초) */
 const WAIT = 1500;
 
+/** 끊길 때 달리던 자리와 가던 곳 */
+export interface Ride {
+  pose: Pose;
+  /** 시험 코스의 번호와 남은 토막의 수. 자유롭게 달리는 중이면 빈 글자와 0 */
+  course: string;
+  left: number;
+  /** 목적지로 안내하던 중인지 */
+  guided: boolean;
+  /** 달린 거리(m)와 시간(초) */
+  trip: { distance: number; seconds: number };
+}
+
 interface Note {
   /** 끊긴 때 */
   times: number[];
-  /** 끊길 때 달리던 자리 */
-  pose: Pose | null;
+  ride: Ride | null;
 }
 
 function read(): Note {
   try {
-    const { times, pose } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}') as Partial<Note>;
-    return { times: (times ?? []).filter((t) => Date.now() - t < WHILE), pose: pose ?? null };
+    const { times, ride } = JSON.parse(sessionStorage.getItem(SAVED) ?? '{}') as Partial<Note>;
+    return { times: (times ?? []).filter((t) => Date.now() - t < WHILE), ride: ride ?? null };
   } catch {
-    return { times: [], pose: null };
+    return { times: [], ride: null };
   }
 }
 
@@ -43,11 +54,11 @@ function write(note: Note): boolean {
 /** 조금 전에 그림이 끊겼는지 */
 export const troubled = (): boolean => read().times.length > 0;
 
-/** 끊기기 전에 달리던 자리. 한 번만 돌려준다. */
-export function resume(): Pose | null {
+/** 끊기기 전에 달리던 것. 한 번만 돌려준다. */
+export function resume(): Ride | null {
   const note = read();
-  if (note.pose) write({ ...note, pose: null });
-  return note.pose;
+  if (note.ride) write({ ...note, ride: null });
+  return note.ride;
 }
 
 /** 브라우저 이름과 판. 예: Chrome 159 */
@@ -69,10 +80,10 @@ export function notice(title: string, text: string, details = ''): void {
   cover.hidden = false;
 }
 
-/** 그림이 끊겼다. pose는 달리던 자리, details는 까닭을 찾는 데 쓸 것. 조금 전에도 끊겼으면 true */
-export function lost(pose: Pose | null, details: string): boolean {
+/** 그림이 끊겼다. ride는 달리던 것, details는 까닭을 찾는 데 쓸 것. 조금 전에도 끊겼으면 true */
+export function lost(ride: Ride | null, details: string): boolean {
   const times = [...read().times, Date.now()];
-  if (!write({ times, pose }) || times.length > LIMIT) {
+  if (!write({ times, ride }) || times.length > LIMIT) {
     notice('3D 그림이 자꾸 끊겨요', '브라우저 창을 모두 닫았다가 다시 열어 보세요. 그래도 끊기면 이 화면을 찍어서 보내 주세요.', details);
   } else {
     notice('3D 그림이 끊겼어요', '달리던 자리에서 다시 열고 있어요…');

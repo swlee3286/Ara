@@ -2,10 +2,11 @@
  * 길 안내. 차가 길을 따라가는지 지켜보며 다음에 할 일과 남은 거리를 세고, 때가 되면 말할 문장을 만든다.
  * 길을 벗어나면 새 길을 찾는다. 화면에 그리고 소리 내는 일은 하지 않는다.
  */
+import type { End } from '../map/goalpost';
 import { speedParts } from '../map/marks';
 import type { RoadIndex } from '../map/roads';
 import type { Pt, Road } from '../map/types';
-import type { Place, Route, Router, Spot, Step, StepKind } from './route';
+import type { Leg, Place, Route, Router, Spot, Step, StepKind } from './route';
 
 export interface Goal extends Place {
   /** 도착하는 곳의 지도 좌표 */
@@ -22,8 +23,11 @@ export interface Where {
 
 /** 처음 알리는 거리와 다시 알리는 거리(m) */
 export const CALLS = { far: 300, near: 100 };
-/** 목적지에 이만큼 다가가면 도착한 것으로 본다. */
+/** 목적지에 이만큼 다가가면 도착한 것으로 본다. 시험 코스에서는 차를 세울 수 있게 조금 일찍 알린다. */
 const ARRIVED = 12;
+const FINISH = 25;
+/** 시험 코스에서는 이보다 멀리(m) 건너뛴 곳에 있으면 코스를 벗어난 것으로 본다. 짧은 도로는 지나는 동안 놓칠 수 있다. */
+const SKIP = 150;
 /** 길을 벗어난 채 이만큼 달리면 새 길을 찾는다. */
 const ASTRAY = 18;
 /** 바로 이어지는 행동으로 묶어 말하는 거리(m) */
@@ -56,7 +60,8 @@ export function laneAdvice({ kind, lanes, ways }: Step): string {
   return `${lanes.map((i) => i + 1).join(', ')}차로로 가세요.`;
 }
 
-function sentence(step: Step, d: number): string {
+/** finish는 시험 코스의 도착 지점에서 할 일. 시험 코스가 아니면 빈 글자 */
+function sentence(step: Step, d: number, finish: string): string {
   const [far, where] = [away(d), step.name || '교차로'];
   switch (step.kind) {
     case 'left':
@@ -70,7 +75,7 @@ function sentence(step: Step, d: number): string {
     case 'back':
       return `${far} 길이 끝납니다. 차를 돌리세요.`;
     case 'arrive':
-      return `${far}에 목적지가 있습니다.`;
+      return finish ? `${far} 도착 지점입니다. ${finish}` : `${far}에 목적지가 있습니다.`;
   }
 }
 
@@ -83,6 +88,12 @@ export class Guide {
   limit = 0;
   /** 어린이보호구역 안인지 */
   school = false;
+  /** 시험 코스를 따라가는 중인지. 시험 코스에서는 정해진 길에서 벗어나면 그 길로 돌아가게 한다. */
+  onCourse = false;
+  /** 시험 코스의 도착 지점에 닿았는지. 차를 세우고 마무리하는 동안에도 안내는 남아 있다. */
+  arrived = false;
+  /** 코스로 돌아가는 데 쓰는 토막의 수. 그 뒤부터가 시험 코스이다. */
+  private lead = 0;
   private at = 0;
   private miss = 0;
   private last: Pt | null = null;
@@ -122,18 +133,43 @@ export class Guide {
     return true;
   }
 
-  stop(): void {
-    this.goal = this.route = this.callee = null;
-    this.progress = this.at = this.miss = this.retry = 0;
-    this.opening = '';
-    this.lost = false;
+  /** 시험 코스를 따라간다. from은 아직 달리지 않은 첫 토막. 지금 자리에서 갈 길이 없으면 달리는 동안 계속 찾는다. */
+  follow(goal: Goal, course: Route, car: Where, from = 0): void {
+    const here = this.locate(car, 60);
+    const found = here && this.router.rejoin(here, course.legs.slice(from), goal, goal.name);
+    this.stop();
+    this.goal = goal;
+    this.onCourse = true;
+    this.last = [car.x, car.y];
+    this.take(found?.route ?? course, '안내를 시작합니다.', found?.lead ?? from);
+    if (!found) Object.assign(this, { at: from, progress: course.legs[from].from, miss: Infinity, opening: '' });
   }
 
-  /** 차를 다른 곳으로 옮겼을 때. 목적지는 그대로 두고 그 자리에서 다시 시작한다. */
+  stop(): void {
+    this.goal = this.route = this.callee = null;
+    this.progress = this.at = this.lead = this.miss = this.retry = 0;
+    this.opening = '';
+    this.lost = this.onCourse = this.arrived = false;
+  }
+
+  /** 차를 다른 곳으로 옮겼을 때. 목적지나 시험 코스는 그대로 두고 그 자리에서 다시 시작한다. */
   moved(car: Where): void {
     this.last = null;
     this.rest = Infinity;
-    if (this.goal && !this.begin(this.goal, car)) this.stop();
+    const { goal, route } = this;
+    if (goal && route && this.onCourse) this.follow(goal, route, car, route.legs.length - this.remaining.length);
+    else if (goal && !this.begin(goal, car)) this.stop();
+  }
+
+  /** 도착하는 자리 */
+  get end(): End | null {
+    const { goal, route } = this;
+    return goal && route && { road: goal.road, s: goal.s, dir: route.legs[route.legs.length - 1].dir };
+  }
+
+  /** 시험 코스에서 아직 달리지 않은 토막들. 달리던 토막도 넣는다. */
+  get remaining(): Leg[] {
+    return this.route?.legs.slice(Math.max(this.at, this.lead)) ?? [];
   }
 
   /** 지금 해야 할 일. 교차로를 지나는 동안에는 그 교차로에서 하는 일 */
@@ -179,8 +215,8 @@ export class Guide {
     this.quiet += dt;
     if (here && !junction) this.watchLimit(this.router.map.roads[here.road], here.s);
     let text = '';
-    if (this.route) {
-      this.follow(here, junction?.id ?? -1, gone);
+    if (this.route) this.track(here, junction?.id ?? -1, gone);
+    if (this.route && !this.arrived) {
       this.retry -= dt;
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
       text = this.speak();
@@ -203,26 +239,31 @@ export class Guide {
     this.warn = this.school && (this.warn || (!before && this.rest > AGAIN));
   }
 
-  private take(route: Route, opening: string): void {
-    Object.assign(this, { route, opening, progress: 0, at: 0, miss: 0, called: 0, callee: null });
+  private take(route: Route, opening: string, lead = 0): void {
+    Object.assign(this, { route, opening, lead, progress: 0, at: 0, miss: 0, called: 0, callee: null });
   }
 
   private search(here: Spot): void {
-    const { goal } = this;
-    const route = goal && this.router.find(here, goal, goal.name);
+    const { goal, onCourse } = this;
     this.retry = 5;
-    if (route) this.take(route, '경로를 다시 찾았습니다.');
-    else if (!this.lost) this.say('여기서는 목적지로 가는 길이 없습니다. 차를 돌리세요.');
+    if (!goal) return;
+    // 달리던 토막은 이미 지나친 것으로 보고 그다음 토막부터 돌아갈 곳을 찾는다.
+    const rest = this.at >= this.lead && this.remaining.length > 1 ? this.remaining.slice(1) : this.remaining;
+    const back = onCourse ? this.router.rejoin(here, rest, goal, goal.name) : null;
+    const route = onCourse ? back?.route : this.router.find(here, goal, goal.name);
+    if (route) this.take(route, onCourse ? '코스로 돌아가는 길을 안내합니다.' : '경로를 다시 찾았습니다.', back?.lead);
+    else if (!this.lost) this.say(`여기서는 ${onCourse ? '코스로 돌아가는' : '목적지로 가는'} 길이 없습니다. 차를 돌리세요.`);
     this.lost = !route;
   }
 
   /** 차가 길의 어디쯤에 있는지 센다. */
-  private follow(here: Spot | null, junction: number, gone: number): void {
+  private track(here: Spot | null, junction: number, gone: number): void {
     const { legs } = this.route!;
     // 교차로 안에서는 가로지르는 도로 위에 있는 것처럼 보일 수 있어 바로 다음 토막까지만 살핀다.
     const ahead = Math.min(legs.length, this.at + (junction >= 0 ? 2 : 9));
     for (let i = this.at; here && i < ahead; i++) {
       const { road, dir, from, to, s0, s1 } = legs[i];
+      if (this.onCourse && i > this.at + 1 && from > this.progress + SKIP) break;
       if (road !== here.road || dir !== here.dir) continue;
       const t = Math.abs(s1 - s0) < 0.1 ? 1 : (here.s - s0) / (s1 - s0);
       this.at = i;
@@ -242,19 +283,22 @@ export class Guide {
 
   /** 지금 말해야 할 것이 있으면 그 문장 */
   private speak(): string {
-    const { step, distance, after } = this;
+    const { step, distance, after, onCourse } = this;
     if (!step) return '';
-    if (step.kind === 'arrive' && distance <= ARRIVED && this.miss === 0) {
-      this.stop();
+    if (step.kind === 'arrive' && distance <= (onCourse ? FINISH : ARRIVED) && this.miss === 0) {
+      if (onCourse) this.arrived = true;
+      else this.stop();
       this.onArrive();
-      return '목적지에 도착했습니다. 안내를 마칩니다.';
+      return onCourse ? '도착 지점입니다. 오른쪽 길가에 차를 세우고 시동을 끄세요.' : '목적지에 도착했습니다. 안내를 마칩니다.';
     }
     if (step !== this.callee) Object.assign(this, { callee: step, called: 0 });
     let text = '';
     const near = distance <= CALLS.near && this.called < 2 && (!this.called || this.calledAt - distance >= 45);
     if (this.miss === 0 && distance > 0 && (near || (distance <= CALLS.far && !this.called))) {
-      const chained = after && after.at - step.at < CHAIN && after.kind !== 'arrive' ? `이어서 바로 ${SHORT[after.kind]}${/로$/.test(SHORT[after.kind]) ? ' 가세요' : '입니다'}.` : '';
-      text = [sentence(step, distance), near && this.called ? chained : laneAdvice(step) || chained].filter(Boolean).join(' ');
+      const next = after?.kind === 'arrive' ? (onCourse ? '도착 지점' : '') : after ? SHORT[after.kind] : '';
+      const chained = next && after!.at - step.at < CHAIN ? `이어서 바로 ${next}${/로$/.test(next) ? ' 가세요' : '입니다'}.` : '';
+      const finish = onCourse ? (this.wide(step) ? '맨 오른쪽 차로로 가세요.' : '오른쪽 길가에 세울 준비를 하세요.') : '';
+      text = [sentence(step, distance, finish), near && this.called ? chained : laneAdvice(step) || chained].filter(Boolean).join(' ');
       this.called = near ? 2 : 1;
       this.calledAt = distance;
     }
@@ -263,6 +307,12 @@ export class Guide {
     this.opening = '';
     const { distance: left } = this.left;
     const total = left >= 950 ? `${(left / 1000).toFixed(1)}킬로미터` : `${Math.round(left / 10) * 10}미터`;
-    return `${opening} ${text || (opening.startsWith('안내') ? `목적지까지 ${total}입니다.` : '')}`.trim();
+    return `${opening} ${text || (opening.startsWith('안내') ? `${onCourse ? '도착 지점' : '목적지'}까지 ${total}입니다.` : '')}`.trim();
+  }
+
+  /** 이 행동을 하는 도로가 같은 쪽으로 여러 차로인지 */
+  private wide({ leg }: Step): boolean {
+    const { road, dir } = this.route!.legs[leg];
+    return this.router.lanesOf(road, dir).length > 1;
   }
 }

@@ -61,7 +61,7 @@ describe('동네를 달릴 수 있다', () => {
       const end = whole.findIndex((q) => !inside(q, 30));
       const path = end < 0 ? whole : whole.slice(0, end);
       if (path.length < 2) continue;
-      const trip = drive(ground, start, path, 45 / 3.6);
+      const trip = drive(ground, start, path, { top: 45 / 3.6 });
       const label = `${spotOf(p)}에서 출발, 가장 벗어난 곳 ${trip.worst}`;
       expect(trip.bump, label).toBeNull();
       expect(trip.off, label).toBeLessThan(1);

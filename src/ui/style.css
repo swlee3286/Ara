@@ -430,6 +430,10 @@ kbd + kbd {
   margin: 20px 0 16px;
 }
 
+.buttons.pairs {
+  grid-template-columns: 1fr 1fr;
+}
+
 .buttons .main {
   grid-column: 1 / -1;
   padding: 14px 18px;
@@ -450,6 +454,7 @@ kbd + kbd {
 
 .choices > div {
   display: flex;
+  flex: none;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
@@ -650,6 +655,13 @@ kbd + kbd {
   display: block;
   color: var(--muted);
   font-size: 13px;
+}
+
+/* 코스 번호. 한 번 누르면 모두 골라져 베껴 가기 쉽다. */
+.number {
+  font-size: 20px;
+  letter-spacing: 0.03em;
+  user-select: all;
 }
 
 .marker {

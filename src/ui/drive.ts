@@ -3,8 +3,10 @@ import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { Car, WHEELBASE, type Pose } from '../car/car';
 import { Keys, type Press } from '../car/keys';
 import { Surface } from '../car/surface';
+import type { Course } from '../course/course';
 import { Guide, type Goal } from '../course/guide';
 import { Router } from '../course/route';
+import { GOAL_WORD } from '../map/goalpost';
 import { Letters } from '../map/letters';
 import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
@@ -25,6 +27,8 @@ const TURN = 72 * degrees;
 const WIDE = 90 * degrees;
 /** 방향지시등이 한 번 켜지거나 꺼져 있는 시간(초) */
 const BLINK = 0.36;
+/** 시동까지 끈 뒤 이만큼 있다가 시험 코스를 마친다(초). */
+const REST = 0.8;
 /** 1초에 120번, 144번 바뀌는 화면에서는 한 번씩 걸러 그린다. 이보다 빨리 다시 그리지 않는다(1000분의 1초). */
 const SOON = 9;
 
@@ -75,19 +79,25 @@ export class Drive {
   private stuck = 0;
   private road = '';
   private roadAge = 1;
+  /** 출발한 뒤 달린 거리(m)와 시간(초) */
+  trip = { distance: 0, seconds: 0 };
+  /** 시험 코스를 다 달리고 차를 세워 둔 시간(초) */
+  private parked = 0;
   /** 신호가 돈 시간(초). 할 때마다 다른 때에서 시작하고, 멈춰 있는 동안에는 신호도 멈춘다. */
   private time = Math.random() * 600;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
     shapes: Shapes,
-    on: {
+    private readonly on: {
       /** Esc를 눌렀을 때 */
       pause: () => void;
       /** 목적지를 고르려고 할 때 */
       goal: () => void;
-      /** 목적지에 닿았을 때 */
+      /** 목적지나 시험 코스의 도착 지점에 닿았을 때 */
       arrive: () => void;
+      /** 시험 코스를 다 달리고 차를 세워 시동까지 껐을 때 */
+      finish: () => void;
       /** 그래픽 장치에 탈이 나서 그림이 끊겼을 때. 자꾸 끊기면 true */
       lost: () => boolean;
     },
@@ -101,7 +111,7 @@ export class Drive {
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
-    const letters = new Letters(shapes.writings, sharp);
+    const letters = new Letters([...shapes.writings, GOAL_WORD], sharp);
     this.world = new World(this.renderer, shapes, letters, sharp);
     this.roads = shapes.roads;
     const cabin = new CabinLight(this.renderer);
@@ -125,7 +135,8 @@ export class Drive {
   /** 차를 옮긴다. ready이면 안전벨트와 시동은 그대로 둔다. */
   place(pose: Pose, ready = false): void {
     this.car.place(pose, ready);
-    Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1 });
+    if (!ready) this.trip = { distance: 0, seconds: 0 };
+    Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1, parked: 0 });
     this.guide.moved(this.car);
     this.stale = true;
   }
@@ -137,6 +148,18 @@ export class Drive {
     this.guide.stop();
     this.voice.hush();
     return true;
+  }
+
+  /** 시험 코스의 출발 지점에 차를 세우고 안내를 시작한다. 달리다 만 자리(pose)와 남은 토막의 수(left)를 주면 거기서 잇는다. */
+  tour({ start, goal, route }: Course, pose: Pose = start, left = Infinity): void {
+    this.head(null);
+    this.place(pose);
+    this.guide.follow(goal, route, this.car, Math.max(0, route.legs.length - left));
+  }
+
+  /** 운전하는 화면에 짧게 알린다. */
+  say(text: string): void {
+    this.hud.say(text);
   }
 
   /** 안내를 소리와 글자로 알린다. */
@@ -272,6 +295,8 @@ export class Drive {
     this.roll += (((car.speed ** 2 * Math.tan(car.steer)) / WHEELBASE) * 0.0055 - this.roll) * ease(6);
     this.blink += dt;
     this.time += dt;
+    this.trip.seconds += dt;
+    this.trip.distance += Math.abs(car.speed) * dt;
 
     this.roadAge += dt;
     if (this.roadAge > 0.2) {
@@ -279,8 +304,10 @@ export class Drive {
       this.roadAge = 0;
       this.road = this.roadName();
     }
-    hud.update(car, this.road);
+    hud.update(car, this.road, this.guide.arrived);
     hud.guide(this.guide, car.speed * 3.6);
+    this.parked = this.guide.arrived && car.parked ? this.parked + dt : 0;
+    if (this.parked > REST) this.on.finish();
   }
 
   private roadName(): string {
@@ -307,6 +334,7 @@ export class Drive {
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
     this.cockpit.navi.update(car, this.guide, this.road, this.running ? dt : 0, this.stale);
+    this.world.mark(this.guide.end);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);

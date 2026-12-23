@@ -7,13 +7,27 @@ import { el, find } from './dom';
 import { icon, ICONS, LANE_ICONS } from './icons';
 import { meters, placeOf } from './navi';
 
+interface Task {
+  keys: string[];
+  text: string;
+  done: (car: Car) => boolean;
+}
+
 /** 출발하기까지 할 일. 위에서부터 하나씩 끝낸다. */
-const READY: { keys: string[]; text: string; done: (car: Car) => boolean }[] = [
+const READY: Task[] = [
   { keys: ['B'], text: '안전벨트 매기', done: (car) => car.belt },
   { keys: ['Enter'], text: '시동 걸기', done: (car) => car.engine },
   { keys: ['↓', '4'], text: '브레이크를 밟은 채 기어를 D로', done: (car) => car.gear === 'D' || car.gear === 'R' },
   { keys: ['Space'], text: '주차 브레이크 풀기', done: (car) => !car.parking },
   { keys: ['↑'], text: '출발!', done: (car) => car.distance > 6 },
+];
+
+/** 시험 코스의 도착 지점에서 할 일 */
+const FINISH: Task[] = [
+  { keys: ['↓'], text: '오른쪽 길가에 차 세우기', done: (car) => car.speed === 0 },
+  { keys: ['Space'], text: '주차 브레이크 걸기', done: (car) => car.parking },
+  { keys: ['↓', '1'], text: '브레이크를 밟은 채 기어를 P로', done: (car) => car.gear === 'P' },
+  { keys: ['Enter'], text: '시동 끄기', done: (car) => !car.engine },
 ];
 
 const REFUSALS: Record<Refusal, string> = {
@@ -100,7 +114,8 @@ export class Hud {
     else if (car.parking) this.say('주차 브레이크가 걸려 있어요. Space로 푸세요.');
   }
 
-  update(car: Car, road: string): void {
+  /** arrived는 시험 코스의 도착 지점에 닿았는지 */
+  update(car: Car, road: string, arrived: boolean): void {
     if (this.until && performance.now() > this.until) {
       this.until = 0;
       this.toast.classList.remove('on');
@@ -109,16 +124,18 @@ export class Hud {
     if (road && this.road.textContent !== road) this.road.textContent = road;
     this.road.classList.toggle('on', road !== '');
 
-    const done = READY.map((step) => step.done(car));
-    const leaving = done[READY.length - 1];
-    const key = `${leaving}${done}`;
+    const tasks = arrived ? FINISH : READY;
+    const done = tasks.map((task) => task.done(car));
+    // 출발하면 사라지고, 도착한 뒤에는 끝까지 남는다.
+    const over = !arrived && done[done.length - 1];
+    const key = `${arrived}${over}${done}`;
     if (key === this.shown) return;
     this.shown = key;
-    this.ready.classList.toggle('on', !leaving);
-    if (leaving) return;
+    this.ready.classList.toggle('on', !over);
+    if (over) return;
     const now = done.indexOf(false);
     this.ready.replaceChildren(
-      ...READY.map(({ keys, text }, i) =>
+      ...tasks.map(({ keys, text }, i) =>
         el(
           'li',
           { className: done[i] ? 'done' : i === now ? 'now' : '' },

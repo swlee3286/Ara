@@ -149,12 +149,12 @@ describe('안내', () => {
       const guide = new Guide(router, index, (t) => said.push(t), () => arrived++);
       guide.begin(goalOf(b), a);
       let wait = 0;
-      const trip = drive(ground, a, route.path, 13, 1200, (car, dt) => {
+      const trip = drive(ground, a, route.path, { top: 13, limit: 1200, watch: (car, dt) => {
         wait += dt;
         if (wait < 0.2) return;
         guide.update(car, wait);
         wait = 0;
-      });
+      } });
       expect(trip.bump, name).toBeNull();
       expect(said.filter((t) => /다시 찾|가는 길이 없/.test(t)), name).toEqual([]);
       expect(arrived, name).toBe(1);

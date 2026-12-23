@@ -4,9 +4,9 @@
  */
 import type { Start, Starts } from '../car/start';
 import { along, dist, nearest } from '../map/geom';
-import { SOLID } from '../map/marks';
+import { SOLID, stopZones } from '../map/marks';
 import { random } from '../map/random';
-import type { Lane, MapData, Pt, Turn } from '../map/types';
+import type { Lane, MapData, Turn } from '../map/types';
 import type { Goal } from './guide';
 import type { Link, Route, Router } from './route';
 
@@ -22,8 +22,8 @@ const PATIENCE = 150;
 const CHANGE = 70;
 /** 교차로를 막 지난 곳에서는 차로를 바꾸지 않는다(m). */
 const SETTLE = 15;
-/** 차를 세우는 자리가 교차로, 횡단보도, 버스정류장에서 떨어져 있어야 하는 거리(m) */
-const CLEAR = { junction: 25, crosswalk: 12, bus: 15 };
+/** 마칠 때 세운 차의 앞뒤에 남겨야 하는 거리(m). 차를 세워도 되는 구간의 끝에서 잰다. */
+const ROOM = 6;
 
 /** 무작위로 고를 때 어느 길을 얼마나 자주 고르는지 */
 const LIKE = { secondary: 8, tertiary: 8, residential: 1, unclassified: 1 };
@@ -50,6 +50,16 @@ export interface Course {
   facts: Facts;
 }
 
+/** 새 코스를 만들 때 바라는 것 */
+export interface Wish {
+  /** 최근에 달린 코스의 번호. 이것들과 덜 겹치게 만든다. */
+  recent?: readonly string[];
+  /** 고르지 않을 번호 */
+  skip?: ReadonlySet<string>;
+  /** 0에서 1 사이의 숫자를 무작위로 내놓는 것 */
+  chance?: () => number;
+}
+
 /** 번호를 읽기 쉽게 둘로 나눠 적는다. */
 export const spaced = (number: string): string => `${number.slice(0, 4)}-${number.slice(4)}`;
 
@@ -69,7 +79,17 @@ interface Move {
   turn: Turn;
   /** 차로를 바꾸는 횟수 */
   moves: number;
+  /** 가려는 도로 번호와, 이 길을 얼마나 자주 고를지 */
+  road: number;
   like: number;
+}
+
+/** 길을 이어 가는 동안 지금까지 이은 것 */
+interface Past {
+  roads: Set<number>;
+  left: number;
+  right: number;
+  changes: number;
 }
 
 export class Courses {
@@ -77,6 +97,7 @@ export class Courses {
   /** 막다른 길이나 지도 밖으로 이어지지 않는 도로와 방향 */
   private readonly open: Set<string>;
   private readonly rests = new Map<number, number[]>();
+  private readonly ways = new Map<number, Move[]>();
 
   constructor(
     private readonly router: Router,
@@ -97,9 +118,9 @@ export class Courses {
   /**
    * 새 코스를 만든다. 조건에 맞는 것이 없으면 길이, 차로 변경, 신호 교차로 순서로 조건을 풀고,
    * 같은 만큼 맞으면 최근에 달린 길과 가장 적게 겹치는 것을 고른다.
-   * 가려는 쪽이 막다른 길이거나 지도 밖이면 반대쪽으로 출발한다. 갈 곳이 없으면 null
+   * 가려는 쪽이 막다른 길이거나 지도 밖이면 반대쪽으로 출발한다. 좌회전과 우회전도 모자란 길밖에 없으면 null
    */
-  make(start: Start, recent: readonly string[] = [], chance: () => number = Math.random): Course | null {
+  make(start: Start, { recent = [], skip = new Set(), chance = Math.random }: Wish = {}): Course | null {
     const past = new Map<number, number>();
     for (const number of recent) for (const { road } of this.find(number)?.route.legs ?? []) past.set(road, (past.get(road) ?? 0) + 1);
     const first = Math.floor(chance() * WALKS);
@@ -108,10 +129,10 @@ export class Courses {
       if (!from || best?.rank[0] === 0) break;
       for (let i = 0; i < TRIES; i++) {
         const course = this.trace(from, (first + i) % WALKS);
-        if (!course) continue;
+        if (!course || skip.has(course.number)) continue;
         const again = course.route.legs.reduce((sum, { road, from, to }) => sum + (to - from) * (past.get(road) ?? 0), 0);
         const rank = [...gradeOf(course), again];
-        if (!best || less(rank, best.rank)) best = { course, rank };
+        if (rank[0] < NONE && (!best || less(rank, best.rank))) best = { course, rank };
       }
     }
     return best?.course ?? null;
@@ -139,6 +160,8 @@ export class Courses {
     const want = least + r() * (most - least);
     const begin = { road: start.road, s: nearest(roads[start.road].pts, [start.x, start.y]).s };
     const links: Link[] = [];
+    /** 지나온 도로와, 지금까지 한 좌회전, 우회전, 차로 변경의 수 */
+    const past: Past = { roads: new Set([start.road]), left: 0, right: 0, changes: 0 };
     let end: { links: Link[]; at: number; far: number } | null = null;
     let tries = 0;
     /** enter 차로의 at 지점부터 이어 간다. far는 지금까지 온 거리. 넉넉히 이어졌으면 true */
@@ -149,11 +172,20 @@ export class Courses {
       if (stop && total > (end?.far ?? 0) && total <= most) end = { links: [...links, { enter, leave: stop.lane, turn: null }], at: stop.at, far: total };
       if (total >= want) return total <= most;
       if (far > most) return false;
-      for (const { leave, turn } of shuffled(this.movesFrom(enter, at, links), r)) {
+      for (const { leave, turn, road } of shuffled(this.movesFrom(enter, at, past), r)) {
         const next = lanes[turn.to];
+        const fresh = !past.roads.has(road);
+        const count = (by: 1 | -1) => {
+          if (turn.kind === 'left' || turn.kind === 'right') past[turn.kind] += by;
+          if (leave !== enter) past.changes += by;
+        };
         links.push({ enter, leave, turn });
+        past.roads.add(road);
+        count(1);
         if (go(next, 0, far + this.router.lengthOf(enter) - at + dist(leave.pts[leave.pts.length - 1], next.pts[0]))) return true;
         links.pop();
+        if (fresh) past.roads.delete(road);
+        count(-1);
         if (tries > PATIENCE) return false;
       }
       return false;
@@ -167,28 +199,40 @@ export class Courses {
   }
 
   /** 이 차로의 at 지점에서 무리하지 않고 갈 수 있는 길. 지나온 도로로는 다시 가지 않는다. */
-  private movesFrom(enter: Lane, at: number, links: readonly Link[]): Move[] {
+  private movesFrom(enter: Lane, at: number, { roads, left, right, changes }: Past): Move[] {
+    const list: Move[] = [];
+    for (const move of this.waysFrom(enter, at)) {
+      const { kind } = move.turn;
+      // 유턴한 바로 다음에만 달려온 도로의 반대쪽을 달린다.
+      if (roads.has(move.road) && !(kind === 'uturn' && move.road === enter.road)) continue;
+      let { like } = move;
+      if ((kind === 'left' && left < WANT.left) || (kind === 'right' && right < WANT.right)) like *= LACK;
+      if (move.moves && changes < WANT.changes) like *= LACK;
+      list.push({ ...move, like });
+    }
+    return list;
+  }
+
+  /** 이 차로의 at 지점에서 도로 끝까지 가는 동안 차로를 바꿔 갈 수 있는 길. 같은 도로로 가는 길이 여럿이면 차로를 가장 덜 바꾸는 것 */
+  private waysFrom(enter: Lane, at: number): Move[] {
+    const known = at === 0 && this.ways.get(enter.id);
+    if (known) return known;
     const { lanes, roads } = this.map;
-    const used = new Set([enter.road, ...links.map((l) => l.enter.road)]);
-    const count = (kind: Turn['kind']) => links.filter((l) => l.turn?.kind === kind).length;
-    const lack = { left: count('left') < WANT.left, right: count('right') < WANT.right, change: links.filter((l) => l.enter !== l.leave).length < WANT.changes };
     const best = new Map<string, Move>();
     for (const leave of this.router.lanesOf(enter.road, enter.dir)) {
       const moves = Math.abs(leave.index - enter.index);
       if (!this.roomy(moves, this.router.lengthOf(leave) - at - SOLID[roads[leave.road].cls])) continue;
       for (const turn of this.router.exitsOf(leave)) {
-        const { road: id, dir } = lanes[turn.to];
-        const road = roads[id];
-        const name = key(id, dir);
-        // 유턴한 바로 다음에만 달려온 도로의 반대쪽을 달린다.
-        if (!this.open.has(name) || (used.has(id) && !(turn.kind === 'uturn' && id === enter.road))) continue;
-        const old = best.get(name);
-        if (old && old.moves <= moves) continue;
-        const wanted = Number(turn.kind !== 'straight' && lack[turn.kind as 'left' | 'right']) + Number(moves > 0 && lack.change);
-        best.set(name, { leave, turn, moves, like: WAY[turn.kind] * LIKE[road.cls] * (road.shared ? 0.2 : 1) * LACK ** wanted });
+        const { road, dir } = lanes[turn.to];
+        const name = key(road, dir);
+        if (!this.open.has(name) || (best.get(name)?.moves ?? Infinity) <= moves) continue;
+        const { cls, shared } = roads[road];
+        best.set(name, { leave, turn, moves, road, like: WAY[turn.kind] * LIKE[cls] * (shared ? 0.2 : 1) });
       }
     }
-    return [...best.values()];
+    const list = [...best.values()];
+    if (at === 0) this.ways.set(enter.id, list);
+    return list;
   }
 
   /** room 안에서 차로를 n번 바꿀 수 있는지 */
@@ -207,18 +251,12 @@ export class Courses {
   private restsOf(lane: Lane): number[] {
     const known = this.rests.get(lane.id);
     if (known) return known;
-    const { roads, crosswalks, busStops } = this.map;
-    const road = roads[lane.road];
-    const walks = crosswalks.filter((c) => c.road === road.id);
+    const road = this.map.roads[lane.road];
+    const free = stopZones(this.map, road)[lane.dir === 1 ? 0 : 1];
     const list: number[] = [];
-    const total = this.router.lengthOf(lane);
-    for (let at = CLEAR.junction; !road.link && !road.shared && at <= total - CLEAR.junction; at += 10) {
-      const { p } = along(lane.pts, at);
-      const { s } = nearest(road.pts, p);
-      const spot: Pt = [p[0], p[1]];
-      if (Math.abs(p[2]) > 0.02 || road.zones.some(([a, b]) => s > a - 5 && s < b + 5)) continue;
-      if (walks.some((c) => Math.abs(c.s - s) < c.width / 2 + CLEAR.crosswalk) || busStops.some((b) => dist(b.p, spot) < CLEAR.bus)) continue;
-      list.push(at);
+    for (let at = 5; free.length && at < this.router.lengthOf(lane); at += 10) {
+      const { s } = nearest(road.pts, along(lane.pts, at).p);
+      if (free.some(([a, b]) => s >= a + ROOM && s <= b - ROOM)) list.push(at);
     }
     this.rests.set(lane.id, list);
     return list;
@@ -242,11 +280,14 @@ export class Courses {
   }
 }
 
+/** 풀어 줄 수 없는 조건이 모자란 단계 */
+const NONE = 4;
+
 /** 조건에 얼마나 맞는지. 앞의 숫자는 풀어야 하는 조건의 단계(0이면 모두 맞음), 뒤는 길이가 벗어난 만큼(500m 단위) */
 export function gradeOf({ route: { length }, facts }: Course): [level: number, lack: number] {
   const [least, most] = WANT.length;
   const lack = Math.max(0, least - length, length - most);
-  if (facts.left < WANT.left || facts.right < WANT.right) return [4, Math.ceil(lack / 500)];
+  if (facts.left < WANT.left || facts.right < WANT.right) return [NONE, Math.ceil(lack / 500)];
   if (facts.signals < WANT.signals) return [3, Math.ceil(lack / 500)];
   if (facts.changes < WANT.changes) return [2, Math.ceil(lack / 500)];
   return lack ? [1, Math.ceil(lack / 500)] : [0, 0];

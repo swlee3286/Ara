@@ -19,6 +19,7 @@ import {
 } from 'three';
 import { CELL, Cells } from './cells';
 import { Forest } from './forest';
+import { Goalpost, type End } from './goalpost';
 import { SignalLamps } from './lamps';
 import type { Letters } from './letters';
 import { noiseTexture, REACH, SHADED, sunDirection, type Light } from './light';
@@ -105,6 +106,7 @@ export class World {
   private readonly sheet: Sheet;
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
+  private readonly goalpost: Goalpost;
   private readonly sky: Mesh;
   private readonly floor: Mesh;
   private readonly spot = { x: Infinity, y: Infinity };
@@ -138,7 +140,13 @@ export class World {
     }
     this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
     const ink = (rest = {}) => letterSkin(light, letters.texture, letters.size, rest);
-    this.addWritings(shapes.writings, letters, { text: ink(), words: ink({ ...OVERLAY, ...onLand }) });
+    const text = ink();
+    this.addWritings(shapes.writings, letters, { text, words: ink({ ...OVERLAY, ...onLand }) });
+
+    const { board, words, caster } = (this.goalpost = new Goalpost(shapes.roads.map, shapes.walls, letters, { board: solid, words: text, caster: back }));
+    [board.renderOrder, words.renderOrder] = [ORDER.solid, ORDER.text];
+    scene.add(board, words);
+    shadow.add(caster);
 
     this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
@@ -251,6 +259,12 @@ export class World {
     target.dispose();
     for (const { object } of this.parts) Object.assign(object, { visible: false, frustumCulled: true });
     this.spot.x = Infinity;
+  }
+
+  /** 도착하는 자리에 표지를 세운다. 정한 곳이 없으면(null) 치운다. */
+  mark(end: End | null): void {
+    // 그림자는 다음에 그릴 때 새로 만든다.
+    if (this.goalpost.show(end)) this.light.shadowSpot.value.x = Infinity;
   }
 
   /** 신호등을 그때의 불빛으로 바꾼다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */

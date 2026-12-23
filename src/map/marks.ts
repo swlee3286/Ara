@@ -1,5 +1,5 @@
 /** 도로 폭과 노면 선의 위치. 위에서 본 지도와 3D 화면이 함께 쓴다. */
-import { along } from './geom';
+import { along, dist, nearest } from './geom';
 import type { Crosswalk, MapData, Pt3, Road, TurnKind } from './types';
 
 export const widthOf = ({ shared, lanes }: Road, laneWidth: number): number =>
@@ -37,8 +37,11 @@ export function speedParts({ spans, zones }: Road): { from: number; to: number; 
 
 export interface PaintLine {
   road: number;
-  /** center: 노란 중앙선, lane: 흰 점선, solid: 차로를 바꾸면 안 되는 곳의 흰 실선, edge: 길가의 노란 선, uturn: 유턴할 수 있는 곳의 흰 점선 */
-  kind: 'center' | 'lane' | 'solid' | 'edge' | 'uturn';
+  /**
+   * center: 노란 중앙선, lane: 흰 점선, solid: 차로를 바꾸면 안 되는 곳의 흰 실선, uturn: 유턴할 수 있는 곳의 흰 점선,
+   * edge: 차를 세우면 안 되는 길가의 노란 선, side: 차를 세워도 되는 길가의 흰 선
+   */
+  kind: 'center' | 'lane' | 'solid' | 'uturn' | 'edge' | 'side';
   from: number;
   to: number;
   /** 도로 가운데 선에서 떨어진 거리(오른쪽 +) */
@@ -69,6 +72,37 @@ type Range = [from: number, to: number];
 /** 구간들에서 [a, b]를 도려낸다. */
 const without = (list: Range[], a: number, b: number): Range[] =>
   list.flatMap(([from, to]): Range[] => (b <= from || a >= to ? [[from, to]] : [[from, a], [b, to]].filter(([x, y]) => y - x > 0.2) as Range[]));
+
+/** 교차로, 횡단보도, 버스정류장에서 이만큼(m) 안에는 차를 세우지 않는다. 법으로 정한 거리(5, 10, 10m)보다 조금 넉넉하다. */
+const KEEP = { junction: 20, crosswalk: 11, bus: 13 };
+/** 차를 세울 수 있는 곳으로 치는 가장 짧은 길이(m) */
+const BAY = 16;
+
+/**
+ * 길가에 차를 세워도 되는 구간. [from→to 방향으로 달릴 때의 길가, 반대 방향의 길가]
+ * 큰길, 교차로와 횡단보도, 버스정류장 둘레, 어린이보호구역, 다리와 지하차도, 터널은 뺀다.
+ */
+export function stopZones({ junctions, crosswalks, busStops, laneWidth }: MapData, road: Road): [Range[], Range[]] {
+  if (road.link || road.shared || road.cls === 'secondary') return [[], []];
+  // 도로가 그대로 이어지는 곳에서는 떨어질 까닭이 없다.
+  const keep = (id: number) => (['cross', 'merge', 'split'].includes(junctions[id].kind) ? KEEP.junction : 0);
+  let free: Range[] = [[road.trim[0] + keep(road.from), road.length - road.trim[1] - keep(road.to)]];
+  for (const { from, to, structure } of road.spans) if (structure !== 'ground') free = without(free, from, to);
+  for (const [from, to] of road.zones) free = without(free, from, to);
+  for (const c of crosswalks) if (c.road === road.id) free = without(free, c.s - c.width / 2 - KEEP.crosswalk, c.s + c.width / 2 + KEEP.crosswalk);
+  const half = widthOf(road, laneWidth) / 2;
+  return ([1, -1] as const).map((dir, i) => {
+    if (!road.lanes[i]) return [];
+    let own = free;
+    for (const stop of busStops) {
+      const { s } = nearest(road.pts, stop.p);
+      const { p, heading } = along(road.pts, s);
+      const kerb = [p[0] + Math.sin(heading) * half * dir, p[1] - Math.cos(heading) * half * dir];
+      if (dist(kerb, stop.p) < 9) own = without(own, s - KEEP.bus, s + KEEP.bus);
+    }
+    return own.filter(([a, b]) => b - a >= BAY);
+  }) as [Range[], Range[]];
+}
 
 /** 노면의 선. 교차로 쪽 정지선이나 횡단보도 앞까지만 그린다. */
 export function paintLines(map: MapData): PaintLine[] {
@@ -118,7 +152,13 @@ export function paintLines(map: MapData): PaintLine[] {
     if (!road.link && (road.cls === 'secondary' || road.cls === 'tertiary')) {
       let edges: Range[] = [[road.trim[0], road.length - road.trim[1]]];
       for (const c of walks) edges = without(edges, c.s - c.width / 2 - 0.4, c.s + c.width / 2 + 0.4);
-      for (const side of road.dual ? [half - 0.3] : [-half + 0.3, half - 0.3]) for (const part of edges) add('edge', part, side);
+      stopZones(map, road).forEach((free, i) => {
+        // 왕복 분리 도로의 왼쪽은 길가가 아니다.
+        if (i && road.dual) return;
+        const side = i ? -half + 0.3 : half - 0.3;
+        for (const part of free) add('side', part, side);
+        for (const part of free.reduce((rest, [a, b]) => without(rest, a, b), edges)) add('edge', part, side);
+      });
     }
     if (road.shared) continue;
     for (let i = 1; i < f + b; i++) {

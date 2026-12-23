@@ -3,7 +3,11 @@ import type { Pt, Pt3 } from './types';
 
 type Vec = readonly number[];
 
-export const dist = (a: Vec, b: Vec): number => Math.hypot(a[0] - b[0], a[1] - b[1]);
+export function dist(a: Vec, b: Vec): number {
+  // 아주 많이 부르는 셈이라 느린 Math.hypot을 쓰지 않는다. 제곱근은 어느 브라우저에서나 끝자리까지 같다.
+  const [x, y] = [a[0] - b[0], a[1] - b[1]];
+  return Math.sqrt(x * x + y * y);
+}
 
 /** 모든 성분(높이 포함)을 함께 섞는다. */
 export function mix<T extends Vec>(a: T, b: T, t: number): T {

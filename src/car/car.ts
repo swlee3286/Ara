@@ -118,6 +118,11 @@ export class Car {
     return { x: this.x, y: this.y, z: this.z, heading: this.heading, ...BODY };
   }
 
+  /** 멈춰서 주차 브레이크를 걸고, 기어를 P에 두고, 시동을 껐는지 */
+  get parked(): boolean {
+    return this.speed === 0 && this.parking && this.gear === 'P' && !this.engine;
+  }
+
   toggleEngine(): Refusal | null {
     if (this.engine) {
       if (Math.abs(this.speed) > 0.3) return 'moving';

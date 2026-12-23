@@ -115,7 +115,7 @@ export class MapPainter {
       trace(this.group(this.polygons, cls), j.polygon, true);
     }
     for (const { road, kind, from, to, side } of paintLines(this.map)) {
-      if (kind === 'edge') continue;
+      if (kind === 'edge' || kind === 'side') continue;
       trace(this[({ center: 'center', lane: 'dashes', solid: 'solids', uturn: 'openings' } as const)[kind]], offset(slice(roads[road].pts, from, to), side));
     }
     for (const road of roads) {
@@ -296,12 +296,32 @@ export class MapPainter {
       ctx.lineCap = 'round';
       line(path, '#0b469f', Math.max(3.4, 9 / k));
       line(path, '#2f8bff', Math.max(2.4, 6 / k));
+      line(this.chevrons(this.route, 44 / k, Math.max(0.85, 2.1 / k)), '#ffffff', Math.max(0.6, 1.5 / k));
     }
     ctx.restore();
 
     this.drawSelection(k);
     ctx.setTransform(ratio, 0, 0, ratio, 0, 0);
     this.drawScreen(view);
+  }
+
+  /** 가는 쪽을 알려 주는 꺾쇠. gap은 꺾쇠 사이의 거리, size는 반쪽 크기(m) */
+  private chevrons(route: readonly Pt3[], gap: number, size: number): Path2D {
+    const path = new Path2D();
+    let left = gap / 2;
+    for (let i = 1; i < route.length; i++) {
+      const [a, b] = [route[i - 1], route[i]];
+      const length = dist(a, b);
+      const [c, s] = [(b[0] - a[0]) / length, (b[1] - a[1]) / length];
+      const at = (d: number, side: number) => [a[0] + c * d - s * side, a[1] + s * d + c * side] as const;
+      for (; left <= length; left += gap) {
+        path.moveTo(...at(left - size * 0.5, size));
+        path.lineTo(...at(left + size * 0.5, 0));
+        path.lineTo(...at(left - size * 0.5, -size));
+      }
+      left -= length;
+    }
+    return path;
   }
 
   private drawPaint(k: number): void {

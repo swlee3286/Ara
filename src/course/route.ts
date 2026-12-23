@@ -88,6 +88,10 @@ const BACK = 100;
 const SLIGHT = 0.42;
 /** 돌 곳이 하나 늘 때마다 이만큼 돌아가는 것과 같게 본다. 뒷길로 자잘하게 꺾지 않게 한다. */
 const FUSS = 9;
+/** 정해진 길로 돌아갈 때, 건너뛰는 1초를 돌아가는 이만큼의 시간(초)과 같게 본다. 클수록 덜 건너뛴다. */
+const SKIPPED = 1.5;
+/** 출발한 차로를 가리키는 번호 */
+const BEGIN = -1;
 
 /** 차로를 n번 바꾸는 수고. 바꿀 거리가 짧으면 몹시 비싸게 본다. */
 const changing = (n: number, room: number): number => (n === 0 ? 0 : n * 2 + Math.max(0, n * 45 - room) * 0.7);
@@ -163,11 +167,51 @@ export class Router {
     return seen;
   }
 
+  /** 목적지까지 가장 빨리 가는 길 */
   find(start: Spot, goal: Place, name = ''): Route | null {
+    const found = this.search(start, (lane, at) => {
+      if (lane.road !== goal.road) return null;
+      const last = this.lanesOf(lane.road, lane.dir).at(-1)!;
+      const room = this.inLane(last, goal) - at;
+      return room > 4 ? { cost: this.drivingTime(lane, room) + changing(last.index - lane.index, room), end: last } : null;
+    });
+    return found && this.build([...found.before, { enter: found.enter, leave: found.end, turn: null }], start, goal, name);
+  }
+
+  /**
+   * 정해진 길을 벗어났을 때 그 길의 남은 토막들(rest)로 돌아가 끝까지 가는 길. lead는 돌아가는 데 쓰는 토막의 수
+   * 되돌아가는 데 걸리는 시간과 건너뛰는 시간을 함께 따져 다시 만날 곳을 정한다.
+   */
+  rejoin(start: Spot, rest: readonly Leg[], goal: Place, name = ''): { route: Route; lead: number } | null {
+    const at = new Map(rest.map(({ road, dir }, i) => [key(road, dir), i]));
+    const found = this.search(start, (lane, from) => {
+      const i = at.get(key(lane.road, lane.dir));
+      if (i === undefined) return null;
+      const leave = this.lanesOf(lane.road, lane.dir)[rest[i].leave];
+      const room = (i === rest.length - 1 ? this.inLane(leave, goal) : this.lengths[leave.id]) - from;
+      return room > 4 || i < rest.length - 1 ? { cost: (rest[i].time - rest[0].time) * SKIPPED + changing(Math.abs(leave.index - lane.index), room), end: { i, leave } } : null;
+    });
+    if (!found) return null;
+    const { before, enter, end } = found;
+    const after = rest.slice(end.i + 1).map((leg): Link => {
+      const lanes = this.lanesOf(leg.road, leg.dir);
+      return { enter: lanes[leg.enter], leave: lanes[leg.leave], turn: leg.turn };
+    });
+    return { route: this.build([...before, { enter, leave: end.leave, turn: rest[end.i].turn }, ...after], start, goal, name), lead: before.length };
+  }
+
+  private drivingTime(lane: Lane, distance: number): number {
+    return (distance * this.paces[lane.road]) / Math.max(1, this.map.roads[lane.road].length);
+  }
+
+  /**
+   * start에서 빨리 닿는 차로부터 차례로 펼쳐 간다. 차로의 at 지점에 들어설 때마다 finish를 불러,
+   * 거기서 끝낼 수 있으면 더 걸리는 시간과 끝내는 방법을 받는다. 가장 빨리 끝나는 것을 돌려준다.
+   */
+  private search<T>(start: Spot, finish: (lane: Lane, at: number) => { cost: number; end: T } | null): { before: Link[]; enter: Lane; end: T } | null {
     const { lanes } = this.map;
     const first = this.lanesOf(start.road, start.dir)[start.index] ?? this.lanesOf(start.road, start.dir).at(-1);
     if (!first) return null;
-    const begin = this.inLane(first, start);
 
     interface Visit {
       cost: number;
@@ -186,53 +230,40 @@ export class Router {
       heap.push(cost, lane.id);
     };
 
-    let best = Infinity;
-    /** 목적지가 있는 도로에 들어선 차로(출발한 차로에서 곧장 가면 -1)와 서는 차로 */
-    let end: { id: number; last: Lane } | null = null;
-    /** lane에 들어서 at 지점부터 달릴 때 이어지는 모든 길 */
+    let best: { cost: number; id: number; end: T } | null = null;
+    /** lane에 들어서 at 지점부터 달릴 때 이어지는 모든 길. 출발한 차로는 도중에서 시작하므로 번호를 BEGIN으로 한다. */
     const spread = (lane: Lane, at: number, cost: number, id: number) => {
-      const total = this.lengths[lane.id];
-      const room = total - at;
-      const pace = this.paces[lane.road] / Math.max(1, this.map.roads[lane.road].length);
+      const room = this.lengths[lane.id] - at;
       const group = this.lanesOf(lane.road, lane.dir);
-      if (lane.road === goal.road) {
-        const last = group[group.length - 1];
-        const stop = this.inLane(last, goal);
-        if (stop > at + 4) {
-          const all = cost + (stop - at) * pace + changing(last.index - lane.index, stop - at);
-          if (all < best) [best, end] = [all, { id, last }];
-        }
-      }
+      const last = finish(lane, at);
+      if (last && cost + last.cost < (best?.cost ?? Infinity)) best = { cost: cost + last.cost, id, end: last.end };
+      const passed = cost + this.drivingTime(lane, room);
       for (const out of group) {
-        const passed = cost + room * pace + changing(Math.abs(out.index - lane.index), room);
-        for (const turn of this.exits[out.id]) push(lanes[turn.to], passed + this.turnCost(turn, out), id, out.id, turn);
+        for (const turn of this.exits[out.id]) push(lanes[turn.to], passed + changing(Math.abs(out.index - lane.index), room) + this.turnCost(turn, out), id, out.id, turn);
       }
       const back = this.around(lane);
-      if (back) push(back, cost + room * pace + BACK, id, group[0].id, null);
+      if (back) push(back, passed + BACK, id, group[0].id, null);
     };
-    // 출발한 차로는 도중에서 시작하므로 따로 다룬다(-1).
-    spread(first, begin, 0, -1);
+    spread(first, this.inLane(first, start), 0, BEGIN);
     for (let id = heap.pop(); id !== null; id = heap.pop()) {
       const visit = visits.get(id)!;
       if (visit.done) continue;
-      if (visit.cost >= best) break;
+      if (best && visit.cost >= (best as { cost: number }).cost) break;
       visit.done = true;
       spread(lanes[id], 0, visit.cost, id);
     }
-    if (!end) return null;
+    if (!best) return null;
 
-    // 목적지에서 거꾸로 더듬어 온 길을 차례로 늘어놓는다.
-    const { id: arrived, last } = end as { id: number; last: Lane };
-    const chain: Link[] = [];
-    let leave = last;
-    let turn: Turn | null = null;
-    for (let id = arrived; id !== -1; ) {
-      chain.unshift({ enter: lanes[id], leave, turn });
-      const visit = visits.get(id)!;
-      [leave, turn, id] = [lanes[visit.leave], visit.turn, visit.prev];
+    // 끝에서 거꾸로 더듬어 온 길을 차례로 늘어놓는다.
+    const { id: arrived, end } = best as { id: number; end: T };
+    const laneAt = (id: number) => (id === BEGIN ? first : lanes[id]);
+    const before: Link[] = [];
+    for (let id = arrived; id !== BEGIN; ) {
+      const { prev, leave, turn } = visits.get(id)!;
+      before.unshift({ enter: laneAt(prev), leave: lanes[leave], turn });
+      id = prev;
     }
-    chain.unshift({ enter: first, leave, turn });
-    return this.build(chain, start, goal, name);
+    return { before, enter: laneAt(arrived), end };
   }
 
   /** 정해진 차례대로 도로를 이어 길을 만든다. */
