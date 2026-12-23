@@ -9,16 +9,20 @@ import type { Loudness } from './sound';
 import { NAME } from './title';
 
 export type Page = 'start' | 'pause';
+/** 처음 화면에서 크게 고르는 것 */
+export type Kind = Mode | 'park' | 'duel';
 
 /** 화면에 적을 것 */
 export interface State {
   page: Page;
-  /** 운전하는 사람의 이름과 그 사람이 연습과 실전, 주차 연습에서 남긴 기록. 이름 없이 달리면 null */
-  driver: { name: string; records: Record<Mode | 'park', string> } | null;
+  /** 운전하는 사람의 이름. 이름 없이 달리면 빈 글자 */
+  driver: string;
+  /** 처음 화면에서 크게 고르는 것마다 적을 기록. 없으면 빈 글자 */
+  records: Record<Kind, string>;
   /** 출발 지점의 도로 이름 */
   place: string;
-  /** 달리는 시험 코스의 번호와 방법, 지금까지의 점수. 자유롭게 달리는 중이면 null */
-  exam: { number: string; mode: Mode; score: string } | null;
+  /** 달리는 시험 코스의 번호와 방법, 지금까지의 점수, 가족 대결이면 달리는 사람. 자유롭게 달리는 중이면 null */
+  exam: { number: string; mode: Mode; score: string; racer: string } | null;
   /** 하고 있는 주차 연습의 이름과, 도움말을 켰는지, 시범을 보고 있는지. 하지 않으면 null */
   park: { name: string; help: boolean; demo: boolean } | null;
   /** 정해 둔 목적지 이름. 없으면 빈 글자 */
@@ -36,6 +40,8 @@ export interface MenuActions {
   course: (mode: Mode) => void;
   /** 주차 연습 고르기 */
   park: () => void;
+  /** 가족 대결 하기 */
+  duel: () => void;
   /** 하던 주차 연습을 다른 칸에서 하기 */
   elsewhere: () => void;
   /** 하던 주차 연습의 시범을 보기(true), 직접 해 보기(false) */
@@ -85,8 +91,11 @@ const SOUNDS: [Loudness, string][] = [
   ['high', '크게'],
 ];
 
-/** 처음 화면에서 크게 고르는 것 */
-const PARK = { name: '주차 연습', about: '마트 주차장에서 후진 주차와 평행 주차를 해 봐요.' };
+const ABOUT: Record<Kind, { name: string; about: string }> = {
+  ...MODES,
+  park: { name: '주차 연습', about: '마트 주차장에서 후진 주차와 평행 주차를 해 봐요.' },
+  duel: { name: '가족 대결', about: '같은 코스를 차례로 달리고 점수로 순위를 매겨요.' },
+};
 
 const KEYS: [string[], string][] = [
   [['↑', '↓'], '가속 / 브레이크'],
@@ -122,19 +131,20 @@ export class Menu {
   }
 
   show(state: State): void {
-    const { page, driver, place, exam, park, goal, note = '' } = state;
+    const { page, driver, records, place, exam, park, goal, note = '' } = state;
     const others = this.buttons(state);
-    // 시험 코스를 달리는 두 가지 방법이나, 계속하기
-    const first = page === 'start' ? this.modes(driver?.records) : [others.shift()!];
+    // 크게 고르는 것들이나, 계속하기
+    const first = page === 'start' ? this.modes(records) : [others.shift()!];
     const line = (title: string, text: string) => el('p', { className: 'place' }, title, el('b', {}, text));
     this.under = null;
     this.root.replaceChildren(
       el(
         'div',
         { className: 'card' },
-        page === 'start' && this.driver(driver?.name),
+        page === 'start' && this.driver(driver || '이름 없음'),
         el('h1', {}, TITLES[page]),
         page === 'start' && line('출발 지점: ', place),
+        exam && exam.racer !== '' && line('가족 대결: ', `${exam.racer} 차례`),
         exam && line(`${MODES[exam.mode].name} 코스: `, spaced(exam.number)),
         exam && exam.score !== '' && line('지금 점수: ', exam.score),
         park && line(park.demo ? '시범 보는 중: ' : '주차 연습: ', park.name),
@@ -170,21 +180,23 @@ export class Menu {
   }
 
   /** 운전하는 사람. 누르면 바꿀 수 있다. */
-  private driver(name = '이름 없음'): HTMLElement {
+  private driver(name: string): HTMLElement {
     const chip = button('', this.actions.driver, 'driver');
     chip.append(face(), el('b', {}, name), el('small', {}, '운전자 바꾸기'));
     return chip;
   }
 
-  /** 크게 고르는 것: 연습과 실전, 주차 연습 */
-  private modes(records?: Record<Mode | 'park', string>): HTMLButtonElement[] {
-    const card = (kind: Mode | 'park', { name, about }: { name: string; about: string }, choose: () => void) => {
+  /** 크게 고르는 것: 연습과 실전, 주차 연습, 가족 대결 */
+  private modes(records: State['records']): HTMLButtonElement[] {
+    const { actions } = this;
+    const card = (kind: Kind, choose: () => void) => {
+      const { name, about } = ABOUT[kind];
       const choice = button('', choose, `mode ${kind}`);
       choice.append(el('b', {}, name), el('span', {}, about));
-      if (records?.[kind]) choice.append(el('em', {}, records[kind]));
+      if (records[kind]) choice.append(el('em', {}, records[kind]));
       return choice;
     };
-    return [...(['practice', 'real'] as const).map((mode) => card(mode, MODES[mode], () => this.actions.course(mode))), card('park', PARK, this.actions.park)];
+    return [card('practice', () => actions.course('practice')), card('real', () => actions.course('real')), card('park', actions.park), card('duel', actions.duel)];
   }
 
   private buttons(state: State): HTMLButtonElement[] {
@@ -220,8 +232,8 @@ export class Menu {
         // 실전에서는 차를 옮길 수 없다.
         ...(exam.mode === 'practice' ? [rescue] : []),
         button('여기서 끝내고 결과 보기', actions.stop),
-        button('코스 처음부터 다시', actions.restart),
-        button('다른 코스 고르기', () => actions.course(exam.mode)),
+        // 대결에서는 한 번씩만, 같은 코스로 달린다.
+        ...(exam.racer ? [] : [button('코스 처음부터 다시', actions.restart), button('다른 코스 고르기', () => actions.course(exam.mode))]),
         rules,
         home,
       ];

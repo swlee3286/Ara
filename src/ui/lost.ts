@@ -21,8 +21,11 @@ const WAIT = 1500;
 /** 끊길 때 달리던 자리와 가던 곳 */
 export interface Ride {
   pose: Pose;
-  /** 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었으면 어떻게 언제 끝냈는지. 자유롭게 달리는 중이면 null */
-  exam: { number: string; left: number; mode: Mode; sheet: Sheet; ended: { how: 'done' | 'stopped'; at: number } | null } | null;
+  /**
+   * 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었으면 어떻게 언제 끝냈는지. 자유롭게 달리는 중이면 null
+   * race는 가족 대결에서 달리는 사람과, 대결하기 전에 운전하던 사람(이름 없이 달렸으면 null). 대결이 아니면 null
+   */
+  exam: { number: string; left: number; mode: Mode; race: { racer: string; host: string | null } | null; sheet: Sheet; ended: { how: 'done' | 'stopped'; at: number } | null } | null;
   /** 주차 연습의 칸과 그때까지 있었던 일, 도움말을 켰는지, 시범을 보던 중인지. 하지 않았으면 null */
   park: { drill: Drill; story: Story; help: boolean; demo: boolean } | null;
   /** 목적지로 안내하던 중인지 */

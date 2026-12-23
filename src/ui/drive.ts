@@ -9,6 +9,7 @@ import { Router } from '../course/route';
 import { GOAL_WORD } from '../map/goalpost';
 import { Letters } from '../map/letters';
 import { BAYS } from '../map/lot';
+import { random } from '../map/random';
 import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
@@ -80,8 +81,8 @@ export class Drive {
   readonly guide: Guide;
   readonly voice = new Voice();
   readonly sound = new Sound();
-  /** 시험 코스를 달리는 방법과 채점관. 자유롭게 달리는 중이면 null */
-  exam: { mode: Mode; judge: Judge } | null = null;
+  /** 시험 코스를 달리는 방법과 채점관, 가족 대결이면 달리는 사람의 이름. 자유롭게 달리는 중이면 null */
+  exam: { mode: Mode; judge: Judge; racer: string } | null = null;
   /** 하고 있는 주차 연습. 없으면 null */
   practice: Practice | null = null;
   /** 그래픽 장치의 이름 */
@@ -128,6 +129,8 @@ export class Drive {
   trip = { distance: 0, seconds: 0 };
   /** 신호가 돈 시간(초). 할 때마다 다른 때에서 시작하고, 멈춰 있는 동안에는 신호도 멈춘다. */
   private time = Math.random() * 600;
+  /** 다른 차와 사람을 고르는 주사위 */
+  private dice = Math.random;
 
   constructor(
     private readonly canvas: HTMLCanvasElement,
@@ -164,7 +167,7 @@ export class Drive {
     const cabin = new CabinLight(this.renderer);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
     this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map, sharp);
-    this.crowd = new Crowd(shapes);
+    this.crowd = new Crowd(shapes, () => this.dice());
     this.around = aroundOf(this.crowd, shapes.walls);
     this.ways = new Ways(shapes.roads, shapes.signals);
     this.surface = new Surface(shapes.roads, shapes.terrain, shapes.walls, this.crowd, shapes.stops);
@@ -216,6 +219,7 @@ export class Drive {
   /** 채점과 주차 연습을 그만두고, 목적지를 정해 안내를 시작한다. null이면 안내도 그만둔다. 갈 수 없는 곳이면 false */
   head(goal: Goal | null): boolean {
     this.exam = null;
+    this.dice = Math.random;
     this.teach(null);
     this.hud.score('');
     this.stale = true;
@@ -225,13 +229,20 @@ export class Drive {
     return true;
   }
 
-  /** 시험 코스의 출발 지점에 차를 세우고 안내와 채점을 시작한다. 달리다 만 자리(pose)와 남은 토막의 수(left), 하던 채점을 주면 거기서 잇는다. */
-  tour({ start, goal, route }: Course, mode: Mode, from?: { pose: Pose; left: number; sheet: Sheet }): void {
+  /**
+   * 시험 코스의 출발 지점에 차를 세우고 안내와 채점을 시작한다. 달리다 만 자리(pose)와 남은 토막의 수(left), 하던 채점을 주면 거기서 잇는다.
+   * 가족 대결이면 달리는 사람의 이름과, 모두 같은 신호에서 같은 차와 사람 사이로 출발하게 하는 숫자(seed)를 준다.
+   */
+  tour({ start, goal, route }: Course, mode: Mode, from?: { pose: Pose; left: number; sheet: Sheet }, race?: { racer: string; seed: number }): void {
     this.head(null);
+    if (race) {
+      this.dice = random(race.seed);
+      this.time = race.seed % 600;
+    }
     // 달린 길이 있으면 이미 출발한 것이다.
     const moving = from !== undefined && from.sheet.trail.length > 1;
     if (moving) this.car.belt = this.car.engine = true;
-    this.exam = { mode, judge: new Judge(this.ways, this.around, (note) => this.mark(note), from?.sheet) };
+    this.exam = { mode, judge: new Judge(this.ways, this.around, (note) => this.mark(note), from?.sheet), racer: race?.racer ?? '' };
     this.place(from?.pose ?? start, moving);
     this.guide.follow(goal, route, this.car, from ? Math.max(0, route.legs.length - from.left) : 0);
   }
@@ -453,10 +464,10 @@ export class Drive {
   }
 
   /** 채점관이 dt초 동안의 운전을 본다. */
-  private watch({ mode, judge }: NonNullable<Drive['exam']>, scene: Scene, dt: number): void {
+  private watch({ mode, judge, racer }: NonNullable<Drive['exam']>, scene: Scene, dt: number): void {
     judge.watch(scene, dt);
     const failed = judge.failed && mode === 'practice';
-    this.hud.score(mode === 'real' ? '실전' : `${failed ? '실격 · ' : ''}${judge.score}점`, failed);
+    this.hud.score(`${racer && `${racer} · `}${mode === 'real' ? '실전' : `${failed ? '실격 · ' : ''}${judge.score}점`}`, failed);
     if (!judge.done && !(mode === 'real' && judge.failed)) return;
     if (judge.done) this.sound.notice('done');
     this.on.finish();

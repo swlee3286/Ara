@@ -101,6 +101,7 @@ export class Picker {
   private course: Course | null = null;
   /** 시험 코스로 연습을 할지 실전을 할지 */
   private exam: Mode = 'practice';
+  private go = '';
   /** 최근에 달린 코스. 새것부터 */
   private recent: readonly Course[] = [];
   private car: Pose | null = null;
@@ -135,8 +136,9 @@ export class Picker {
     this.input.oninput = () => (this.mode === 'course' ? this.lookUp() : this.search());
     this.input.onkeydown = (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
-      // 바로 운전 화면으로 넘어갈 때 같은 Enter로 시동까지 걸리지 않게 한다.
+      // 다음 화면으로 넘어갈 때 같은 Enter로 시동이 걸리거나 그 화면의 버튼까지 눌리지 않게 한다.
       e.stopPropagation();
+      e.preventDefault();
       const touring = this.mode === 'course';
       // 번호를 적다 말았거나 잘못 적었으면 시작하지 않는다.
       if (touring && this.input.value && digitsOf(this.input.value) !== this.course?.number) return;
@@ -194,11 +196,12 @@ export class Picker {
     this.input.focus();
   }
 
-  /** 연습이나 실전을 할 시험 코스를 고른다. 새로 만든 코스를 먼저 보여 준다. */
-  tour(recent: readonly Course[], mode: Mode): void {
+  /** 연습이나 실전, 가족 대결(duel)을 할 시험 코스를 고른다. 새로 만든 코스를 먼저 보여 준다. */
+  tour(recent: readonly Course[], mode: Mode, duel = false): void {
     this.exam = mode;
+    this.go = duel ? '이 코스로 대결하기' : MODES[mode].go;
     this.show('course', null, true);
-    this.title.textContent = `${MODES[mode].name}: ${TITLES.course[0]}`;
+    this.title.textContent = `${duel ? '가족 대결' : MODES[mode].name}: ${TITLES.course[0]}`;
     this.recent = recent;
     this.offer(this.actions.another());
     this.listRecent();
@@ -258,7 +261,7 @@ export class Picker {
           // 키보드로 고를 때 거푸 누를 수 있게 한다.
           this.card.querySelector('button')?.focus();
         }),
-        button(MODES[this.exam].go, () => actions.course(course, this.exam), 'main'),
+        button(this.go, () => actions.course(course, this.exam), 'main'),
       );
       this.aim(() => this.showRoute());
     }

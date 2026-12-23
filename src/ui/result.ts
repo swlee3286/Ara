@@ -3,10 +3,12 @@ import { spaced } from '../course/course';
 import { MapPainter } from '../map/plan';
 import type { MapData, Pt } from '../map/types';
 import { View } from '../map/view';
+import { nextOf, type Duel } from '../scoring/duel';
 import { FULL, isFail, nameOf, PASS } from '../scoring/items';
 import type { Judge, Note } from '../scoring/judge';
 import { driver, feat, ranking, type Exam, type Family } from '../scoring/records';
 import { button, el, find } from './dom';
+import { ranks } from './duel';
 import { license } from './family';
 import { MODES, type Mode } from './mode';
 import { meters } from './navi';
@@ -23,6 +25,8 @@ export interface Outcome {
   stopped: boolean;
   /** 기록에 남긴 시험과 가족의 기록. 끝까지 달리지 않았으면 null */
   record: { exam: Exam; family: Family } | null;
+  /** 가족 대결에서 달린 것이면 지금까지의 대결과 달린 사람의 이름 */
+  duel: { now: Duel; racer: string } | null;
 }
 
 export interface ResultActions {
@@ -34,6 +38,8 @@ export interface ResultActions {
   home: () => void;
   /** 이름 없이 본 시험에 이름을 적는다. */
   sign: () => void;
+  /** 가족 대결에서 다음 차례나 순위로 넘어가기 */
+  next: () => void;
 }
 
 /** 지도 위 번호 점의 지름과, 겹치지 않게 띄우는 거리(픽셀) */
@@ -49,13 +55,16 @@ const lasted = (seconds: number): string => {
 };
 
 /** 가장 크게 적을 말과 그 까닭 */
-export function headline({ judge, stopped }: Pick<Outcome, 'judge' | 'stopped'>): { kind: 'pass' | 'low' | 'fail' | 'stopped'; title: string; text: string } {
+export function headline({ judge, stopped, duel }: Pick<Outcome, 'judge' | 'stopped' | 'duel'>): { kind: 'pass' | 'low' | 'fail' | 'stopped'; title: string; text: string } {
   const { score, verdict, notes } = judge;
   if (verdict === 'fail') {
     const names = [...new Set(notes.filter(({ id }) => isFail(id)).map(({ id }) => nameOf(id)))];
     return { kind: 'fail', title: '실격', text: `실격한 까닭: ${names.join(', ')}. 점수와 상관없이 실격이에요.` };
   }
-  if (stopped) return { kind: 'stopped', title: '중간에 그만둠', text: '코스를 끝까지 달려야 합격인지 알 수 있어요. 점수는 여기까지 달린 것만 셌고, 기록에는 남지 않아요.' };
+  if (stopped) {
+    const text = duel ? '끝까지 달린 사람 다음 순위가 돼요. 그만두거나 실격한 사람끼리는 더 멀리 간 사람이 앞이에요.' : '코스를 끝까지 달려야 합격인지 알 수 있어요. 점수는 여기까지 달린 것만 셌고, 기록에는 남지 않아요.';
+    return { kind: 'stopped', title: '중간에 그만둠', text };
+  }
   if (verdict === 'pass') return { kind: 'pass', title: '합격', text: score === FULL ? '감점이 하나도 없어요. 아주 잘했어요!' : `${PASS}점 이상이면 합격이에요.` };
   return { kind: 'low', title: '불합격', text: `${PASS}점 이상이어야 합격이에요. ${PASS - score}점이 모자랐어요.` };
 }
@@ -117,18 +126,20 @@ export class Result {
   }
 
   show(outcome: Outcome): void {
-    const { mode, number, judge, trip, stopped } = outcome;
+    const { mode, number, judge, trip, stopped, duel } = outcome;
     const { kind, title, text } = headline(outcome);
+    const { actions } = this;
     this.outcome = outcome;
     this.painter ??= new MapPainter(this.canvas, this.map);
     this.painter.route = judge.trail.length > 1 ? judge.trail : null;
-    const main = button('새 코스로 달리기', this.actions.course, 'main');
+    const next = duel && nextOf(duel.now);
+    const main = duel ? button(next ? `다음은 ${next} 차례` : '순위 보기', actions.next, 'main') : button('새 코스로 달리기', actions.course, 'main');
     const heading = el('h1', { tabIndex: -1 }, title);
     this.sheet.replaceChildren(
       el(
         'header',
         { className: kind },
-        el('small', {}, `${MODES[mode].name} · 코스 ${spaced(number)}`),
+        el('small', {}, `${duel ? `가족 대결 · ${duel.racer}` : MODES[mode].name} · 코스 ${spaced(number)}`),
         el('div', {}, heading, el('p', { className: 'score' }, el('b', {}, String(judge.score)), '점')),
         el('p', {}, text),
         el('small', {}, `달린 거리 ${meters(trip.distance)} · 걸린 시간 ${lasted(trip.seconds)}`),
@@ -141,7 +152,7 @@ export class Result {
         // 만점으로 합격했으면 위에서 이미 말했다.
         stopped && !judge.notes.length && el('p', {}, '감점한 곳이 없어요.'),
       ),
-      el('div', { className: 'buttons' }, main, button('같은 코스 다시', this.actions.restart), button('처음 화면으로', this.actions.home)),
+      el('div', { className: 'buttons' }, main, !duel && button('같은 코스 다시', actions.restart), button('처음 화면으로', actions.home)),
     );
     this.dots.replaceChildren(
       ...judge.notes.map(({ id }, i) => button(String(i + 1), () => this.choose(this.chosen === i ? -1 : i), isFail(id) ? 'dot fail' : 'dot')),
@@ -171,9 +182,10 @@ export class Result {
     this.choose(-1);
   }
 
-  /** 이 시험이 기록에서 어떤 뜻인지: 처음 딴 면허, 새 최고 점수, 같은 코스를 달린 가족의 순위 */
-  private record({ record, mode, number }: Outcome): HTMLElement[] {
-    if (!record) return [];
+  /** 이 시험이 기록에서 어떤 뜻인지: 처음 딴 면허, 새 최고 점수, 대결이나 같은 코스를 달린 가족의 순위 */
+  private record({ record, mode, number, duel }: Outcome): HTMLElement[] {
+    const race = duel ? [el('div', { className: 'record rank' }, el('small', {}, nextOf(duel.now) ? '지금까지의 순위' : '모두 달렸어요'), ...ranks(duel.now, duel.racer))] : [];
+    if (!record) return race;
     const { exam, family } = record;
     const me = driver(family);
     if (!me) return [el('div', { className: 'record' }, el('p', {}, '이름을 고르면 이 시험이 기록에 남아요.'), button('이름 고르기', this.actions.sign))];
@@ -182,7 +194,8 @@ export class Result {
     return [
       ...(first ? [el('div', { className: 'license' }, ...license(me).parts)] : []),
       ...(beaten === null ? [] : [el('p', { className: 'record new' }, el('b', {}, '새 최고 점수!'), ` ${me.name}의 ${MODES[mode].name} 최고 점수가 ${beaten}점에서 ${exam.score}점이 됐어요.`)]),
-      ...(places.length < 2
+      ...race,
+      ...(duel || places.length < 2
         ? []
         : [
             el(

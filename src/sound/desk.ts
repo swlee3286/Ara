@@ -22,13 +22,14 @@ const SHOTS = {
 } satisfies Record<string, (rate: number) => Wave>;
 type Shot = keyof typeof SHOTS;
 
-/** 채점을 알리는 소리와, 주차 연습에서 할 일이 바뀐 것을 알리는 소리(cue, 멈출 때는 halt)마다 음의 높이(Hz), 시작하는 때와 길이(초) */
+/** 채점을 알리는 소리와, 주차 연습에서 할 일이 바뀐 것을 알리는 소리(cue, 멈출 때는 halt), 대결의 순위를 발표하는 소리(fanfare)마다 음의 높이(Hz), 시작하는 때와 길이(초) */
 const NOTES = {
   fault: [[659, 0, 0.13], [440, 0.14, 0.26]],
   fail: [[330, 0, 0.2], [262, 0.22, 0.2], [196, 0.44, 0.6]],
   done: [[523, 0, 0.14], [659, 0.15, 0.14], [784, 0.3, 0.4]],
   cue: [[880, 0, 0.09]],
   halt: [[988, 0, 0.08], [988, 0.11, 0.14]],
+  fanfare: [[392, 0, 0.1], [523, 0.11, 0.1], [659, 0.22, 0.1], [784, 0.33, 0.2], [659, 0.55, 0.1], [784, 0.66, 0.5]],
 } as const satisfies Record<string, readonly (readonly [pitch: number, from: number, length: number])[]>;
 export type Notice = keyof typeof NOTES;
 /** 감점이 한꺼번에 여럿이거나 잇달아 부딪히면 한 번만 소리 낸다(초). */

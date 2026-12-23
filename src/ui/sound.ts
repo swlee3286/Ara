@@ -88,6 +88,12 @@ export class Sound {
     if (this.able) this.desk?.notice(kind);
   }
 
+  /** 대결의 순위를 발표한다. 달리지 않는 동안 쉬고 있던 소리를 깨운다. */
+  cheer(): void {
+    this.wake();
+    if (this.level !== 'off') this.desk?.notice('fanfare');
+  }
+
   /** 소리가 나고 있는지. 막혀 있는 동안 쌓아 두면 풀릴 때 한꺼번에 난다. */
   private get able(): boolean {
     return this.level !== 'off' && this.context?.state === 'running';

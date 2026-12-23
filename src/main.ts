@@ -1,4 +1,4 @@
-/** 게임의 시작. 동네를 만들고, 운전할 사람과 출발 지점, 시험 코스와 주차 연습을 고르고, 운전 화면과 메뉴, 결과표를 오간다. */
+/** 게임의 시작. 동네를 만들고, 운전할 사람과 출발 지점, 시험 코스와 주차 연습, 가족 대결을 고르고, 운전 화면과 메뉴, 결과표를 오간다. */
 import mapText from '../map.json?raw';
 import type { Pose } from './car/car';
 import { Starts, type Start } from './car/start';
@@ -8,10 +8,11 @@ import { dist, nearest } from './map/geom';
 import type { MapData, Pt } from './map/types';
 import { buildShapes } from './map/shapes';
 import { isDrill, kindOf, otherDrill, type Drill } from './park/lesson';
-import { enter, enterPark, ranking, tally, type Exam, type Park } from './scoring/records';
+import { enter, enterPark, join, ranking, tally, type Exam, type Park } from './scoring/records';
 import { find } from './ui/dom';
 import { Drive } from './ui/drive';
-import { Book, FamilyScreen, parkSummary, summary } from './ui/family';
+import { DuelScreen } from './ui/duel';
+import { Book, FamilyScreen, matchSummary, parkSummary, summary } from './ui/family';
 import { lost, notice, resume, troubled, type Ride } from './ui/lost';
 import { Menu, type Page } from './ui/menu';
 import { KINDS, type Mode } from './ui/mode';
@@ -74,7 +75,7 @@ async function main(): Promise<void> {
   let start = loadStart(starts);
   await painted();
 
-  let screen: 'title' | 'family' | 'menu' | 'drive' | 'pick' | 'result' | 'park' = 'title';
+  let screen: 'title' | 'family' | 'menu' | 'drive' | 'pick' | 'result' | 'park' | 'duel' = 'title';
   let page: Page = 'start';
   /** 달리는 시험 코스. 자유롭게 달리는 중이면 null */
   let course: Course | null = null;
@@ -99,7 +100,7 @@ async function main(): Promise<void> {
         const { guide, trip, exam, practice } = drive;
         const ride: Ride = {
           pose: { x, y, z, heading },
-          exam: exam && course && { number: course.number, left: guide.remaining.length, mode: exam.mode, sheet: exam.judge.sheet, ended: screen === 'result' ? { how: ended, at: ending } : null },
+          exam: exam && course && { number: course.number, left: guide.remaining.length, mode: exam.mode, race: exam.racer ? { racer: exam.racer, host: contest.host ?? null } : null, sheet: exam.judge.sheet, ended: screen === 'result' ? { how: ended, at: ending } : null },
           park: practice && drill && { drill, story: practice.lesson.story, help: practice.help, demo: practice.pupil !== null },
           guided: guide.goal !== null,
           trip,
@@ -135,14 +136,21 @@ async function main(): Promise<void> {
   const openMenu = (to: Page = page, note = '') => {
     const { exam, practice } = drive;
     const { who } = book;
+    const { waiting } = contest;
     screen = 'menu';
     page = to;
     menu.show({
       page,
-      driver: who && { name: who.name, records: { practice: summary(tally(who, 'practice')), real: summary(tally(who, 'real')), park: parkSummary(who) } },
+      driver: who?.name ?? '',
+      records: {
+        practice: who ? summary(tally(who, 'practice')) : '',
+        real: who ? summary(tally(who, 'real')) : '',
+        park: who ? parkSummary(who) : '',
+        duel: waiting ? `하던 대결: 다음은 ${waiting} 차례` : who ? matchSummary(who) : '',
+      },
       place: start ? map.roads[start.road].name || '이름 없는 길' : '',
       // 실전에서는 점수를 마지막에 본다.
-      exam: exam && course && { number: course.number, mode: exam.mode, score: exam.mode === 'real' ? '' : `${exam.judge.score}점${exam.judge.failed ? ' (실격)' : ''}` },
+      exam: exam && course && { number: course.number, mode: exam.mode, racer: exam.racer, score: exam.mode === 'real' ? '' : `${exam.judge.score}점${exam.judge.failed ? ' (실격)' : ''}` },
       park: practice && { name: KINDS[practice.lesson.bay.kind].name, help: practice.help, demo: practice.pupil !== null },
       goal: drive.guide.goal?.name ?? '',
       note,
@@ -158,20 +166,23 @@ async function main(): Promise<void> {
     drive.pause();
     openMenu('pause');
   };
-  /** 시험을 마치고 결과표를 보여 준다. 끝까지 본 시험은 운전한 사람의 기록에 적는다. */
+  /** 시험을 마치고 결과표를 보여 준다. 끝까지 본 시험은 운전한 사람의 기록에, 가족 대결은 순위에 적는다. */
   const finish = (how: typeof ended, at = Date.now()) => {
-    const { exam, trip } = drive;
+    const { exam, trip, guide } = drive;
     if (!exam || !course) return;
-    const { mode, judge } = exam;
-    const { number } = course;
+    const { mode, judge, racer } = exam;
+    const { number, route } = course;
     drive.pause();
     menu.hide();
     screen = 'result';
     ended = how;
     ending = at;
-    const taken: Exam | null = how === 'done' ? { at, mode, course: number, score: judge.score, verdict: judge.verdict, wrong: judge.notes.map(({ id }) => id) } : null;
+    const { score, verdict, notes, done } = judge;
+    const wrong = notes.map(({ id }) => id);
+    const taken: Exam | null = how === 'done' ? { at, mode, course: number, score, verdict, wrong } : null;
     if (taken) book.change((all) => enter(all, taken));
-    result.show({ mode, number, judge, trip, stopped: how === 'stopped', record: taken && { exam: taken, family: book.now } });
+    if (racer) contest.took({ name: racer, at, score, verdict, done, far: 1 - guide.left.distance / route.length, seconds: trip.seconds, wrong });
+    result.show({ mode, number, judge, trip, stopped: how === 'stopped', record: taken && { exam: taken, family: book.now }, duel: racer && contest.now ? { now: contest.now, racer } : null });
   };
   /** 주차 연습을 처음부터 한다. demo이면 시범을 본다. */
   const practice = (chosen: Drill, demo: boolean) => {
@@ -205,6 +216,7 @@ async function main(): Promise<void> {
     course = drill = null;
     result.hide();
     parking.hide();
+    contest.leave();
     drive.head(null);
     if (start) drive.place(start);
     openMenu('start');
@@ -229,9 +241,14 @@ async function main(): Promise<void> {
     screen = 'result';
     result.open();
   };
+  /** 대결할 사람을 고르던 화면으로 돌아간다. */
+  const regroup = () => {
+    screen = 'duel';
+    contest.show();
+  };
   /** 지도를 연다. */
   const pick = () => {
-    back = screen === 'result' ? reopen : screen === 'drive' ? run : () => openMenu();
+    back = screen === 'result' ? reopen : screen === 'drive' ? run : screen === 'duel' ? regroup : () => openMenu();
     if (screen === 'drive') drive.pause();
     screen = 'pick';
     menu.hide();
@@ -263,9 +280,12 @@ async function main(): Promise<void> {
     if (made) seen.add(made.number);
     return made;
   };
-  const chooseCourse = (mode: Mode) => {
+  /** 고르는 코스로 가족 대결을 할지 */
+  let race = false;
+  const chooseCourse = (mode: Mode, duel = false) => {
+    race = duel;
     pick();
-    picker.tour(recent().flatMap((number) => courses.find(number) ?? []), mode);
+    picker.tour(recent().flatMap((number) => courses.find(number) ?? []), mode, duel);
   };
   /** 달리던 것을 처음부터 다시 */
   const restart = () => {
@@ -281,12 +301,17 @@ async function main(): Promise<void> {
       drive.head(null);
       run();
     },
-    course: chooseCourse,
+    course: (mode) => chooseCourse(mode),
     park() {
       const from = page;
       menu.hide();
       screen = 'park';
       parking.open(book.now, () => openMenu(from));
+    },
+    duel() {
+      menu.hide();
+      screen = 'duel';
+      contest.open(openMenu);
     },
     elsewhere: () => drill && practice(otherDrill(kindOf(drill), drill, Math.random), false),
     demo: (on) => drill && practice(drill, on),
@@ -351,7 +376,9 @@ async function main(): Promise<void> {
     course(chosen, mode) {
       save('courses', [chosen.number, ...recent().filter((number) => number !== chosen.number)].slice(0, RECENT));
       picker.close();
-      tour(chosen, mode);
+      if (!race) return tour(chosen, mode);
+      screen = 'duel';
+      contest.begin(chosen.number);
     },
     move: chooseStart,
     cancel() {
@@ -359,18 +386,43 @@ async function main(): Promise<void> {
       back();
     },
   });
+  const contest: DuelScreen = new DuelScreen(book, {
+    course: (mode) => chooseCourse(mode, true),
+    known: (number) => courses.find(number) !== null,
+    ready({ course: number, mode, seed }, racer) {
+      [course, drill] = [courses.find(number), null];
+      if (course) drive.tour(course, mode, undefined, { racer, seed });
+    },
+    ride(racer) {
+      book.change((all) => join(all, racer));
+      run();
+      drive.say(`${racer} 차례예요. 준비되면 출발하세요!`);
+    },
+    announce(text, cheer) {
+      if (cheer) drive.sound.cheer();
+      drive.voice.say(text);
+    },
+    home,
+  });
   const parking = new ParkScreen({ begin: practice, home, sign: () => chooseDriver(() => parked(ending), () => parked(ending)) }, wish);
   const result = new Result(map, {
     course: () => chooseCourse(drive.exam?.mode ?? 'practice'),
     restart,
     home,
     sign: () => chooseDriver(() => finish(ended, ending), reopen),
+    next() {
+      result.hide();
+      screen = 'duel';
+      page = 'start';
+      contest.next();
+    },
   });
   const escape = () => {
     if (screen === 'drive') pause();
     else if (screen === 'family') family.close();
     else if (screen === 'result') result.close();
     else if (screen === 'park') parking.close();
+    else if (screen === 'duel') contest.close();
     else if (screen === 'menu') {
       if (!menu.back() && page === 'pause') run();
     } else if (screen === 'pick' && start) {
@@ -392,7 +444,8 @@ async function main(): Promise<void> {
   if (ride) {
     const { pose, exam, park, guided } = ride;
     course = exam && courses.find(exam.number);
-    if (exam && course) drive.tour(course, exam.mode, { pose, left: exam.left, sheet: exam.sheet });
+    if (exam?.race) contest.host = exam.race.host;
+    if (exam && course) drive.tour(course, exam.mode, { pose, left: exam.left, sheet: exam.sheet }, exam.race && contest.now ? { racer: exam.race.racer, seed: contest.now.seed } : undefined);
     else if (park && isDrill(park.drill)) {
       drill = park.drill;
       drive.park(drill, park, { pose, story: park.story });

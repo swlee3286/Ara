@@ -1,13 +1,13 @@
 /** 결과표에 적는 말과 지도 위 번호 점의 자리 */
 import { describe, expect, it } from 'vitest';
 import type { Pt } from '../src/map/types';
+import type { Duel } from '../src/scoring/duel';
 import type { FailId, FaultId } from '../src/scoring/items';
 import type { Note, Verdict } from '../src/scoring/judge';
 import { headline, spread, type Outcome } from '../src/ui/result';
 
 const note = (id: FaultId | FailId, points: number): Note => ({ id, points, time: 1, p: [0, 0], place: '', speed: 0, why: '' });
-const told = (score: number, verdict: Verdict, notes: Note[] = [], stopped = false) =>
-  headline({ judge: { score, verdict, notes, trail: [] }, stopped } satisfies Pick<Outcome, 'judge' | 'stopped'>);
+const told = (score: number, verdict: Verdict, notes: Note[] = [], stopped = false, duel: Outcome['duel'] = null) => headline({ judge: { score, verdict, notes, trail: [] }, stopped, duel });
 
 describe('결과표', () => {
   it('합격, 불합격, 실격, 중간에 그만둔 것을 나눠 적는다', () => {
@@ -16,6 +16,10 @@ describe('결과표', () => {
     expect(told(63, 'low', [note('blind', 10)])).toMatchObject({ kind: 'low', title: '불합격', text: expect.stringContaining('7점이 모자랐어요') });
     expect(told(93, 'fail', [note('corner', 7), note('signal', 0), note('signal', 0), note('belt', 0)])).toMatchObject({ kind: 'fail', title: '실격', text: '실격한 까닭: 신호 위반, 안전벨트 미착용. 점수와 상관없이 실격이에요.' });
     expect(told(93, 'pass', [note('corner', 7)], true)).toMatchObject({ kind: 'stopped', title: '중간에 그만둠' });
+    // 가족 대결에서는 순위가 어떻게 되는지 알려 준다.
+    const now: Duel = { course: '20631592', mode: 'real', seed: 1, names: ['아빠', '엄마'], turns: [] };
+    expect(told(93, 'pass', [], true).text).toContain('기록에는 남지 않아요');
+    expect(told(93, 'pass', [], true, { now, racer: '아빠' })).toMatchObject({ kind: 'stopped', text: expect.stringContaining('끝까지 달린 사람 다음 순위') });
     // 실격한 뒤에 그만두었으면 실격이다.
     expect(told(100, 'fail', [note('crash', 0)], true).kind).toBe('fail');
   });

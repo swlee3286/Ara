@@ -29,7 +29,7 @@ describe('가족 기록', () => {
     expect(driver(all)!.name).toBe('아빠');
     expect(join(all, '  ')).toBe(all);
     // 다른 사람을 지워도 고른 사람은 그대로이다.
-    expect(leave(all, '엄마')).toEqual({ people: [{ name: '아빠', exams: [], parks: [] }], who: '아빠' });
+    expect(leave(all, '엄마')).toEqual({ people: [{ name: '아빠', exams: [], parks: [], matches: [] }], who: '아빠' });
     expect(leave(all, '아빠').who).toBeNull();
     expect(driver(leave(all, '아빠'))).toBeNull();
   });
