@@ -57,7 +57,8 @@ export class Drive {
   private running = false;
   /** 화면 한 장에 걸리는 시간을 고르게 다듬은 값(1000분의 1초). 아직 달리지 않았으면 0 */
   private pace = 0;
-  private warned = false;
+  /** 처음 달릴 때 한 번만 보여 주는 말을 했는지 */
+  private greeted = false;
   private stale = true;
   /** 고개를 돌린 각도와 차체가 쏠린 각도 */
   private look = 0;
@@ -164,10 +165,12 @@ export class Drive {
     this.running = this.keys.active = true;
     this.last = performance.now();
     this.hud.show(true);
-    if (!this.warned && unaided(this.renderer.getContext())) {
+    if (this.greeted) return;
+    this.greeted = true;
+    if (!this.guide.goal) this.hud.caption('N을 누르면 네비게이션 목적지를 고를 수 있어요.');
+    if (unaided(this.renderer.getContext())) {
       this.hud.say('그래픽 가속이 꺼져 있어 느려요. 브라우저 설정의 "시스템"에서 "그래픽 가속 사용"을 켜고 다시 열어 주세요.', 9);
     }
-    this.warned = true;
   }
 
   pause(): void {

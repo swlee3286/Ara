@@ -118,7 +118,7 @@ kbd + kbd {
 
 #credit {
   position: fixed;
-  right: 8px;
+  left: 8px;
   bottom: 5px;
   font-size: 11px;
   color: rgba(255, 255, 255, 0.72);

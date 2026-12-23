@@ -30,7 +30,7 @@ const DARK: Record<LampKind | 'stop' | 'go', Rgb> = {
  * 차량 신호등 등 하나의 간격과 반지름, 상자 높이, 보행 신호등 등 하나의 간격과 반쪽 크기(m).
  * 화면은 사람 눈보다 흐릿하므로 실제(지름 0.3m)보다 조금 크게 만든다.
  */
-export const LENS = { step: LIGHT.step, radius: 0.185, tall: 0.54, walkStep: 0.31, walkHalf: 0.13 };
+export const LENS = { step: LIGHT.step, radius: 0.185, tall: LIGHT.tall, walkStep: 0.31, walkHalf: 0.13 };
 /** 이름판의 글자 높이와 판 높이 */
 const PLATE = { street: { size: 0.21, h: 0.3, color: STREET }, junction: { size: 0.36, h: 0.56, color: JUNCTION } };
 
@@ -43,7 +43,7 @@ export const onFace = ([x, y, z]: readonly number[], facing: number): Place => {
 };
 
 /** 등의 가운데 자리. i번째는 운전자가 볼 때 왼쪽부터 센다. */
-export const lensAt = ({ lamps }: Head, i: number): [right: number, up: number] => [(i - (lamps.length - 1) / 2) * LENS.step, 0];
+export const lensAt = ({ lamps, size }: Head, i: number): [right: number, up: number] => [(i - (lamps.length - 1) / 2) * LENS.step * size, 0];
 
 /** 한쪽을 보는 볼록한 판 */
 function panel(mesh: MeshBuilder, points: readonly Pt3[], facing: number, color: Rgb, uv?: readonly (readonly [number, number])[], layer = 0): void {
@@ -90,19 +90,20 @@ function visor(mesh: MeshBuilder, at: Place, right: number, up: number, radius: 
 }
 
 function drawHead(mesh: MeshBuilder, head: Head): void {
-  const { lamps, p, facing } = head;
+  const { lamps, p, facing, size } = head;
   const at = onFace(p, facing);
-  const half = (lamps.length * LENS.step) / 2 + 0.05;
-  const [x, y, z] = at(0, -LENS.tall / 2, -0.1);
-  mesh.box([x, y, z], facing + Math.PI / 2, half, 0.1, LENS.tall, { color: BODY, bottom: true });
+  const half = (lamps.length * LENS.step * size) / 2 + 0.05;
+  const [tall, radius] = [LENS.tall * size, LENS.radius * size];
+  const [x, y, z] = at(0, -tall / 2, -0.1);
+  mesh.box([x, y, z], facing + Math.PI / 2, half, 0.1, tall, { color: BODY, bottom: true });
   for (const k of [-0.55, 0.55]) {
-    const [bx, by, bz] = at(k * half, LENS.tall / 2, -0.1);
-    mesh.box([bx, by, bz], facing + Math.PI / 2, 0.03, 0.03, LIGHT.arm - LIGHT.z - LENS.tall / 2, { color: STEEL });
+    const [bx, by, bz] = at(k * half, tall / 2, -0.1);
+    mesh.box([bx, by, bz], facing + Math.PI / 2, 0.03, 0.03, LIGHT.arm - p[2] - tall / 2, { color: STEEL });
   }
   lamps.forEach((kind, i) => {
     const [right, up] = lensAt(head, i);
-    panel(mesh, ring(16, LENS.radius).map(([u, v]) => at(right + u, up + v, 0.004)), facing, DARK[kind]);
-    visor(mesh, at, right, up, LENS.radius + 0.02, 0.24);
+    panel(mesh, ring(16, radius).map(([u, v]) => at(right + u, up + v, 0.004)), facing, DARK[kind]);
+    visor(mesh, at, right, up, radius + 0.02, 0.24 * size);
   });
 }
 

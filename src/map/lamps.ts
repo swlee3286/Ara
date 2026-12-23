@@ -98,7 +98,7 @@ export class SignalLamps {
     };
     for (const head of heads) {
       const at = onFace(head.p, head.facing);
-      head.lamps.forEach((kind: LampKind, i) => put(at(...lensAt(head, i), 0.01), head.approach, head.facing, KINDS[kind], LENS.radius));
+      head.lamps.forEach((kind: LampKind, i) => put(at(...lensAt(head, i), 0.01), head.approach, head.facing, KINDS[kind], LENS.radius * head.size));
     }
     for (const { p, facing, walk } of walkHeads) {
       const at = onFace(p, facing);

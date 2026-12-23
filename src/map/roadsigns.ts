@@ -1,7 +1,7 @@
 /** 표지판과 도로명판을 세울 자리. 제한속도, 일시정지, 어린이보호구역, 유턴, 횡단보도, 진입금지, 갈 방향을 알려 주는 큰 판 */
 import { along } from './geom';
 import { speedParts } from './marks';
-import { beside, LIGHT, type Mast, type Post, type Side } from './posts';
+import { beside, hang, LIGHT, type Mast, type Post, type Side } from './posts';
 import type { FreeSpots, Room } from './spots';
 import type { MapData, Pt, Pt3, Road, TurnKind } from './types';
 
@@ -201,7 +201,8 @@ export function placeRoadSigns(map: MapData, masts: readonly Mast[], spots: Free
     // 유턴할 수 있는 곳에서는 팔을 조금 더 뻗어 표지판을 단다.
     if ((outOf.get(`${id}:${dir}`) ?? []).some((t) => t.kind === 'uturn')) {
       const t = reach + SIGNS.uturn.w / 2 + 0.1;
-      out.signs.push({ face: 'uturn', p: on(t, LIGHT.z + 0.1), facing }, { face: 'uturnNote', p: on(t, LIGHT.z + 0.1 - SIGNS.uturn.h / 2 - SIGNS.uturnNote.h / 2 - 0.03), facing });
+      const z = hang(1) + 0.1;
+      out.signs.push({ face: 'uturn', p: on(t, z), facing }, { face: 'uturnNote', p: on(t, z - SIGNS.uturn.h / 2 - SIGNS.uturnNote.h / 2 - 0.03), facing });
       mast.arm = [p[0] + left[0] * (t + 0.3), p[1] + left[1] * (t + 0.3)];
     }
     if (mast.junction < 0) continue;

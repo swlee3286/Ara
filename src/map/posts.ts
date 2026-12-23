@@ -19,6 +19,8 @@ export interface Head {
   p: Pt3;
   /** 등이 비추는 쪽 */
   facing: number;
+  /** 보통 크기의 몇 배인지. 넓은 교차로에서는 건너편이 멀어 더 크게 만든다. */
+  size: number;
 }
 
 /** 보행 신호등 하나 */
@@ -47,8 +49,12 @@ export interface Mast extends Post {
   facing: number;
 }
 
-/** 차량 신호등의 가운데 높이, 팔의 높이, 등 사이의 간격(m) */
-export const LIGHT = { z: 5.7, arm: 6.12, step: 0.45 };
+/** 차량 신호등이 달리는 팔의 높이, 등 사이의 간격, 상자의 높이(m) */
+export const LIGHT = { arm: 6.12, step: 0.45, tall: 0.54 };
+/** 팔에 매달린 신호등의 가운데 높이. 크게 만들수록 조금 내려온다. */
+export const hang = (size: number): number => LIGHT.arm - 0.15 - (LIGHT.tall / 2) * size;
+/** 정지선에서 이보다 먼 신호등은 멀어진 만큼 크게 만든다. 노트북 화면은 사람 눈보다 훨씬 성겨서 실제 크기로는 화살표를 알아볼 수 없다. */
+const GROW = { from: 32, most: 1.5 };
 /** 보행 신호등의 가운데 높이 */
 const WALK_Z = 2.95;
 /** 기둥이 떨어져 있어야 하는 거리(m) */
@@ -104,12 +110,15 @@ export function placeSignals(map: MapData, signals: readonly Signal[], spots: Fr
       const { p, reach } = spot;
       const ways = reach.length > 1 ? reach : [reach[0], reach[0] + (own.length > 1 ? laneWidth : 0)];
       const [near, far] = [Math.max(1.6, Math.min(...ways)), Math.min(13, Math.max(...ways))];
-      const at = Array.from({ length: far - near < 2.6 ? 1 : count }, (_, i, all = count) => (all === 1 ? near : near + ((far - near) * i) / (all - 1)));
       const lamps: LampKind[] = ['red', 'yellow', ...(approach.arrow ? (['arrow'] as const) : []), ...(approach.go ? (['green'] as const) : [])];
+      const size = Math.min(GROW.most, Math.max(1, dist(eyeAt(2), p) / GROW.from));
+      // 옆 신호등과 닿지 않을 만큼만 단다.
+      const all = Math.min(count, 1 + Math.floor((far - near) / (lamps.length * LIGHT.step * size + 0.25)));
+      const at = Array.from({ length: all }, (_, i) => (all === 1 ? near : near + ((far - near) * i) / (all - 1)));
       const heads = at.map((left): Head => {
         const q = shift(p, spot.way, 0, left);
         const facing = Math.atan2(eye[1] - q[1], eye[0] - q[0]);
-        return { approach: approach.id, lamps, p: [q[0] + Math.cos(facing) * 0.1, q[1] + Math.sin(facing) * 0.1, LIGHT.z], facing };
+        return { approach: approach.id, lamps, p: [q[0] + Math.cos(facing) * 0.1, q[1] + Math.sin(facing) * 0.1, hang(size)], facing, size };
       });
       spots.take(p);
       for (const { p: q } of heads) for (const back of [15, 30, 50]) spots.watch(eyeAt(back), [q[0], q[1]]);
@@ -119,7 +128,7 @@ export function placeSignals(map: MapData, signals: readonly Signal[], spots: Fr
         radius: 0.13,
         approach,
         junction,
-        arm: shift(p, spot.way, 0, at[at.length - 1] + (lamps.length * LIGHT.step) / 2 + 0.15),
+        arm: shift(p, spot.way, 0, at[at.length - 1] + (lamps.length * LIGHT.step * size) / 2 + 0.15),
         heads,
         facing: spot.way + Math.PI,
       });

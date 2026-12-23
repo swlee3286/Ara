@@ -109,7 +109,8 @@ export class Picker {
     );
     this.input.oninput = () => this.search();
     this.input.onkeydown = (e) => {
-      if (e.key === 'Enter' && !e.isComposing) this.results.querySelector('button')?.click();
+      // 찾은 것이 있으면 맨 위의 것을 고르고, 이미 골랐으면 그대로 시작한다.
+      if (e.key === 'Enter' && !e.isComposing) (this.results.querySelector('button') ?? this.card.querySelector<HTMLButtonElement>('.main'))?.click();
     };
     new ResizeObserver(([entry]) => {
       const { width, height } = entry.contentRect;

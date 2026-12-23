@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { along, dist, distToSegment, insidePolygon, nearest, wrapAngle } from '../src/map/geom';
 import { speedParts } from '../src/map/marks';
+import { LENS } from '../src/map/poles';
 import { LIGHT, placeSignals } from '../src/map/posts';
 import { RoadIndex } from '../src/map/roads';
 import { GUIDE, placeRoadSigns, SIGNS, type Sign } from '../src/map/roadsigns';
@@ -55,8 +56,24 @@ describe('신호등', () => {
     expect(approaches.length).toBeGreaterThan(200);
   });
 
+  it('정지선에서 기다리는 차에서 등 하나가 노트북 화면(가로 1366점)에 6점 이상으로 보인다', () => {
+    for (const a of approaches) {
+      const line = stopLines.find((l) => l.road === a.road && l.dir === a.dir && l.junction === a.junction && l.rule === 'signal')!;
+      const eye = along(roads[a.road].pts, Math.max(0, Math.min(roads[a.road].length, line.s - a.dir * 2.5))).p;
+      // 좌우 90도가 화면을 채우므로 화면 가운데에서 1라디안은 가로 점 수의 절반이다.
+      const seen = masts.filter((m) => m.approach.id === a.id).flatMap((m) => m.heads).map(({ p, size }) => ((LENS.radius * 2 * size) / dist(p, eye)) * (1366 / 2));
+      expect(Math.max(...seen), `${roads[a.road].name} ${spotOf(eye)}`).toBeGreaterThan(6);
+    }
+  });
+
+  it('나란히 달린 신호등은 서로 닿지 않는다', () => {
+    for (const { heads } of masts) {
+      heads.slice(1).forEach(({ p, size, lamps }, i) => expect(dist(p, heads[i].p), spotOf(p)).toBeGreaterThan(lamps.length * LIGHT.step * size + 0.1));
+    }
+  });
+
   it('차로 위에 뻗은 팔과 등, 큰 판은 버스와 트럭이 지나가도 닿지 않을 만큼 높다', () => {
-    expect(LIGHT.z - 0.22).toBeGreaterThan(4.5);
+    for (const { p, size } of masts.flatMap((m) => m.heads)) expect(p[2] - (LIGHT.tall / 2) * size, spotOf(p)).toBeGreaterThan(4.5);
     expect(GUIDE.z - GUIDE.h / 2).toBeGreaterThan(4.5);
     for (const { p, face } of signs.signs) if (index.clearance(p[0], p[1], 1) <= 0) expect(p[2] - SIGNS[face].h / 2, spotOf(p)).toBeGreaterThan(4.5);
     for (const { p, kind } of signs.plates) if (kind === 'junction') expect(p[2] - 0.3, spotOf(p)).toBeGreaterThan(4.5);
