@@ -148,7 +148,8 @@ export class Hud {
     const sign = limit ? String(limit) : '';
     if (sign && this.limit.textContent !== sign) this.limit.textContent = sign;
     this.limit.classList.toggle('on', sign !== '');
-    this.limit.classList.toggle('over', limit > 0 && kmh > limit + 2);
+    // 계기판의 숫자가 제한속도를 넘으면 바로 빨갛게 한다. 어린이보호구역에서는 그대로 실격이 될 수 있다.
+    this.limit.classList.toggle('over', limit > 0 && Math.round(kmh) > limit);
     this.limit.classList.toggle('school', school);
     this.foretell(guide);
 

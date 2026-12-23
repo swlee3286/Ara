@@ -14,6 +14,7 @@ import { Menu, type Page } from './ui/menu';
 import type { Mode } from './ui/mode';
 import { Picker, type Trip } from './ui/picker';
 import { Result } from './ui/result';
+import { title } from './ui/title';
 
 /** 출발 지점과 목적지, 최근에 달린 코스의 번호는 이 컴퓨터의 브라우저에만 저장한다. */
 const SAVED = { start: 'ara.start', goal: 'ara.goal', courses: 'ara.courses' };
@@ -50,6 +51,14 @@ function loadGoal(): { p: Pt; name: string } | null {
 
 const saveGoal = (goal: Goal | null): void => save('goal', goal && { p: goal.p, name: goal.name });
 
+/** 넓은 길 아무 데나. 출발 지점을 고르기 전에 첫 화면 뒤에 보여 준다. */
+function anywhere(map: MapData, starts: Starts): Start {
+  const pick = () => starts.at(Math.floor(Math.random() * starts.count))!;
+  let spot = pick();
+  for (let i = 0; i < 60 && map.roads[spot.road].lanes[0] + map.roads[spot.road].lanes[1] < 6; i++) spot = pick();
+  return spot;
+}
+
 /** 화면이 한 번 그려질 때까지 기다린다. */
 const painted = (): Promise<void> => new Promise((done) => requestAnimationFrame(() => setTimeout(done, 0)));
 
@@ -61,7 +70,7 @@ async function main(): Promise<void> {
   let start = loadStart(starts);
   await painted();
 
-  let screen: 'menu' | 'drive' | 'pick' | 'result' = 'menu';
+  let screen: 'title' | 'menu' | 'drive' | 'pick' | 'result' = 'title';
   let page: Page = 'start';
   /** 달리는 시험 코스. 자유롭게 달리는 중이면 null */
   let course: Course | null = null;
@@ -275,7 +284,7 @@ async function main(): Promise<void> {
     else if (screen === 'result') result.close();
     else if (screen === 'menu') {
       if (!menu.back() && page === 'pause') run();
-    } else if (start) {
+    } else if (screen === 'pick' && start) {
       picker.close();
       back();
     }
@@ -303,10 +312,9 @@ async function main(): Promise<void> {
     page = 'pause';
     if (exam?.ended && course) finish(exam.ended);
     else openMenu('pause', '3D 그림이 끊겨서 다시 열었어요. 달리던 자리에서 이어집니다.');
-  } else if (start) {
-    home();
   } else {
-    chooseStart();
+    drive.place(start ?? anywhere(map, starts));
+    title(start ? home : chooseStart);
   }
   Object.assign(window, { ara: { map, drive, starts, courses } });
 }

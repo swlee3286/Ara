@@ -4,6 +4,7 @@ import { criteria } from './criteria';
 import { button, el, find } from './dom';
 import { MODES, type Mode } from './mode';
 import type { Picture } from './quality';
+import { NAME } from './title';
 
 export type Page = 'start' | 'pause';
 
@@ -73,7 +74,7 @@ const KEYS: [string[], string][] = [
   [['Esc'], '일시정지'],
 ];
 
-const TITLES: Record<Page, string> = { start: '우리 동네 도로주행', pause: '잠시 멈춤' };
+const TITLES: Record<Page, string> = { start: NAME, pause: '잠시 멈춤' };
 
 /** 손가락으로만 만지는 기기인지. 키보드가 없으면 운전할 수 없다고 알려 준다. */
 const touchOnly = (): boolean => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
