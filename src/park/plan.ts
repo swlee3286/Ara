@@ -45,8 +45,8 @@ export const MARGIN = { most: 0.2, slack: 0.03 };
  * weight는 치우친 만큼 매기는 값
  */
 export const GOOD = { side: 0.2, more: 0.04, most: 0.3, turn: 0.045, weight: 45 };
-/** 세울 자리보다 이만큼(m) 앞이나 뒤에 서도 된다. */
-export const ALONG = { reverse: { short: 0.14, over: 0.1 }, parallel: { short: 0.8, over: 0.25 } };
+/** 길을 정할 때 세울 자리보다 이만큼(m) 앞이나 뒤에 서도 된다. */
+const ALONG = { reverse: { short: 0.14, over: 0.1 }, parallel: { short: 0.8, over: 0.2 } };
 /** 나란히 세울 때 다 돌고 나서 곧게 물러날 길이(m)와 그 가장 짧은 값. 이동안 자세를 바로잡는다. */
 const SETTLE = { wish: 0.5, least: 0.36 };
 /** 이보다 짧은 토막은 하지 않는다(m). 사람이 맞춰 하기 어렵다. */

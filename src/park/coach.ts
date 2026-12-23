@@ -3,8 +3,8 @@
  *
  * 알려 준 대로 하지 못해도 그 자리에서 다시 길을 찾아 이어서 알려 준다.
  */
-import { TIGHT_TURN, WHEELBASE, type Gear, type Pose } from '../car/car';
-import { ALONG, GOOD, Planner, type Hands, type Plan } from './plan';
+import { CREEP, TIGHT_TURN, WHEELBASE, type Gear, type Pose } from '../car/car';
+import { Planner, type Hands, type Plan } from './plan';
 import { follow, spotOf, type Leg, type Room, type Spot, type Wheel } from './path';
 
 /**
@@ -33,14 +33,22 @@ export interface Driven extends Pose {
   speed: number;
   gear: Gear;
   wheel: number;
+  brake: number;
+  creep: Readonly<Record<'D' | 'R', number>>;
   engine: boolean;
   parking: boolean;
 }
 
+/** 같은 일을 시키는 말이면 같은 글자 */
+export const nameOf = ({ act, gear, wheel, danger }: Task): string => [act, act === 'gear' || act === 'go' || act === 'keep' ? gear : 0, wheel, danger].join();
+
 /** 이보다 느리면 멈춘 것으로 본다(m/s). */
 const STILL = 0.04;
-/** 말을 듣고 움직이기까지 걸리는 시간(초) */
-const REACT = 0.25;
+/**
+ * 말을 듣고 움직이기까지 걸리는 시간(초). 사람마다 달라서, 멈추라거나 핸들을 놓으라고 할 때마다 재어 mix만큼 고쳐 나간다.
+ * 그만큼 미리 말해 주면 제자리에 멈출 수 있다.
+ */
+const REACT = { first: 0.35, sooner: 0.1, least: 0.15, most: 0.8, mix: 0.6 };
 /** 핸들이 다 돌아간 것으로 보는 차이와, 돌리지 않은 것으로 보는 크기 */
 const TURNED = 0.12;
 const STRAIGHT = 0.12;
@@ -53,10 +61,16 @@ const BETTER = 1.5;
 /** 이보다 가까이 다가가게 되면 멈추라고 한다(m). */
 const TOUCH = 0.05;
 /**
- * 뒤로 곧게 들어가며 바로잡기: 옆으로 1m 치우치면 비스듬해질 각도와 그 한계(라디안), 끝에서 이만큼(m)은 나란히만 맞춘다.
+ * 뒤로 곧게 들어가며 바로잡기: 옆으로 dead(m) 넘게 치우치면 그 1m마다 rate만큼, 많아야 most까지 비스듬하게(라디안) 하고, 끝에서 end(m)는 나란히만 맞춘다.
  * 틀어진 각도가 on을 넘으면 핸들을 돌리고, 핸들을 놓았을 때 off 안으로 들어올 만큼이면 놓는다.
+ * 옆으로 side(m), 각도로 turn(라디안) 넘게 벗어나면 그만두고 길을 새로 찾는다.
  */
-const TRIM = { rate: 0.5, dead: 0.05, most: 0.13, end: 0.9, on: 0.035, off: 0.008, settled: 0.3, reach: 0.55 };
+const TRIM = { rate: 0.5, dead: 0.1, most: 0.13, end: 0.9, on: 0.035, off: 0.008, settled: 0.3, reach: 0.55, side: 0.42, turn: 0.14 };
+/**
+ * 이만하면 잘 세운 것으로 보는 자리. 세울 자리보다 앞으로 short, 뒤로 over만큼(m) 벗어나도 되고, 옆으로 side(m), 각도로 turn(라디안)까지 봐준다.
+ * 여러 번 고쳐도 잘 안 되면 한 번에 step만큼 더 봐주고, 가장 많이 봐줄 때 more만큼 더한다.
+ */
+const FINE = { reverse: { short: 0.3, over: 0.14 }, parallel: { short: 0.95, over: 0.32 }, side: 0.23, turn: 0.052, step: 0.25, more: { side: 0.12, turn: 0.055 } };
 
 /** 브레이크를 밟기 시작해서 멈출 때까지 가는 거리(m) */
 export const stopping = (speed: number): number => speed * (0.15 + 0.1 * speed);
@@ -75,10 +89,21 @@ export class Coach {
   private held: Wheel = 0;
   private danger = false;
   private wrong = 0;
-  /** 바로잡느라 돌리고 있는 핸들 */
+  /** 다 돌고 곧게 들어가는 중인지와, 바로잡느라 돌리고 있는 핸들 */
+  private final = false;
   private trim: Wheel = 0;
+  /** 앞서 가던 쪽과, 가는 쪽을 바꾼 횟수 */
+  private way = 0;
+  private turns = 0;
+  /** 이만하면 됐다고 한 자리. 거기서 움직이지 않으면 말을 바꾸지 않는다. */
+  private settled: Spot | null = null;
   /** 핸들을 놓으라고 해서 풀리고 있는지 */
   private easing = false;
+  /** 방금 시킨 일과, 멈추라거나 핸들을 놓으라고 한 뒤 지난 시간, 그때 돌아가 있던 핸들 */
+  private act: Act | null = null;
+  private asked: { time: number; wheel: number } | null = null;
+  /** 이 사람이 말을 듣고 움직이기까지 걸리는 시간(초) */
+  react = REACT.first;
 
   constructor(readonly room: Room) {
     this.planner = new Planner(room);
@@ -87,8 +112,11 @@ export class Coach {
   /** 칸 안에 바르게 들어와 있는지 */
   get inside(): boolean {
     const { u, v, turn } = this.spot;
-    const { short, over } = ALONG[this.room.bay.kind];
-    return u < short && u > -over && Math.abs(v) < GOOD.side + 0.02 && Math.abs(turn) < GOOD.turn + 0.008;
+    const { settled } = this;
+    if (settled && Math.hypot(u - settled.u, v - settled.v) < 0.08) return true;
+    const { short, over } = FINE[this.room.bay.kind];
+    const kind = Math.min(1, Math.max(0, this.turns - 1) * FINE.step);
+    return u < short && u > -over && Math.abs(v) < FINE.side + kind * FINE.more.side && Math.abs(turn) < FINE.turn + kind * FINE.more.turn;
   }
 
   update(car: Driven, dt: number): Task {
@@ -99,7 +127,12 @@ export class Coach {
     this.moving = moving;
     this.checked += dt;
     this.searched += dt;
-    if (!moving) this.halting = this.danger = false;
+    this.listen(car, dt);
+    if (moving) {
+      const way = Math.sign(car.speed);
+      if (this.way && way !== this.way) this.turns++;
+      this.way = way;
+    } else this.halting = this.danger = this.final = false;
     const gear = car.gear === 'D' ? 1 : car.gear === 'R' ? -1 : 0;
     const hands: Hands = { gear, wheel: Math.abs(car.wheel) > 0.6 ? (Math.sign(car.wheel) as Wheel) : 0, still: !moving };
     this.look(hands, halted);
@@ -107,7 +140,26 @@ export class Coach {
     this.easing = next.act === 'release' || (next.act === 'keep' && !next.wheel);
     if (next.act !== 'stop') this.halting = false;
     else if (!this.halting) Object.assign(this, { halting: true, held: next.wheel });
+    this.ask(next.act, car);
     return next;
+  }
+
+  /** 굴러가는 중에 새로 시킨 일이면 얼마 만에 하는지 재기 시작한다. */
+  private ask(act: Act, { brake, wheel }: Driven): void {
+    if (act === this.act) return;
+    this.act = act;
+    const fair = this.moving && ((act === 'stop' && brake === 0) || (act === 'release' && Math.abs(wheel) > 0.5));
+    this.asked = fair ? { time: 0, wheel: Math.abs(wheel) } : null;
+  }
+  private listen({ brake, wheel }: Driven, dt: number): void {
+    const { asked, act, react } = this;
+    if (!asked) return;
+    asked.time += dt;
+    asked.wheel = Math.max(asked.wheel, Math.abs(wheel));
+    if (act === 'stop' ? brake === 0 : Math.abs(wheel) > asked.wheel - 0.02) return;
+    this.asked = null;
+    // 말하기 전에 이미 하고 있던 것은 세지 않는다.
+    if (asked.time > REACT.sooner) this.react = Math.min(REACT.most, Math.max(REACT.least, react + (asked.time - react) * REACT.mix));
   }
 
   /** 하던 길을 지금 자리에 맞게 고치고, 맞지 않거나 막 멈췄으면 새로 찾는다. */
@@ -131,25 +183,26 @@ export class Coach {
   private next(car: Driven, speed: number, gear: Hands['gear'], dt: number): Task {
     const { moving, plan } = this;
     const [leg, after] = plan?.legs ?? [];
+    const halt = this.halt(car, speed);
     const task = (act: Act, more: Partial<Task> = {}): Task => ({ act, gear: leg?.gear ?? 1, wheel: leg?.wheel ?? 0, left: leg?.length ?? 0, danger: this.danger, then: 'stop', ...more });
     if (!car.engine) return task(this.inside && !moving ? 'done' : 'start');
     if (moving && this.halting) return task('stop', { wheel: this.held });
-    if (moving && this.closing(car, speed)) return task('stop', { wheel: Math.abs(car.wheel) > 0.5 ? (Math.sign(car.wheel) as Wheel) : 0 });
+    if (moving && this.closing(car, speed, halt)) return task('stop', { wheel: !this.easing && Math.abs(car.wheel) > 0.5 ? (Math.sign(car.wheel) as Wheel) : 0 });
     // 다 들어왔으면 세워 두는 일을 한다.
-    if (this.inside && !moving) return task(!car.parking ? 'lock' : car.gear !== 'P' ? 'park' : 'off');
-    if (this.inside && (!leg || leg.length < TOUCH)) return task('stop', { left: 0 });
+    this.settled = !moving && this.inside ? (this.settled ?? this.spot) : null;
+    if (this.settled) return task(!car.parking ? 'lock' : car.gear !== 'P' ? 'park' : 'off');
+    if (this.inside && !this.final && (!leg || leg.length < TOUCH)) return task('stop', { left: 0 });
+    this.final = moving && gear < 0 && this.ending(car);
+    if (this.final) {
+      const { u } = this.spot;
+      if (u <= halt) return task('stop', { wheel: 0, left: 0 });
+      this.trim = this.straighten(car, speed, u);
+      return task(this.trim ? 'touch' : Math.abs(car.wheel) > STRAIGHT ? 'release' : 'keep', { gear: -1, wheel: this.trim, left: u - halt });
+    }
+    this.trim = 0;
     if (!leg) return task(moving ? 'stop' : 'lost');
     if (leg.gear !== gear) return task(moving ? 'stop' : 'gear');
     if (car.parking) return task(moving ? 'stop' : 'free');
-    // 다 돌고 곧게 들어가는 중이면 핸들을 살짝살짝 돌려 바로잡는다.
-    const straight = leg.wheel === 0 ? leg : after?.wheel === 0 && leg.length < TRIM.reach && Math.abs(car.wheel) < 0.6 ? after : null;
-    if (moving && gear < 0 && straight && plan!.legs[plan!.legs.length - 1] === straight) {
-      const left = straight.length + (straight === leg ? 0 : leg.length);
-      if (left <= stopping(speed) + speed * REACT) return task('stop', { wheel: 0, left });
-      this.trim = this.straighten(car, speed, left);
-      return task(this.trim ? 'touch' : Math.abs(car.wheel) > STRAIGHT ? 'release' : 'keep', { wheel: this.trim, left });
-    }
-    this.trim = 0;
     // 핸들이 아직 맞지 않으면 멈춰서 맞춘다.
     const off = leg.wheel ? Math.abs(car.wheel - leg.wheel) > TURNED : Math.abs(car.wheel) > STRAIGHT;
     this.wrong = off && moving ? this.wrong + dt : 0;
@@ -157,34 +210,54 @@ export class Coach {
     if (!moving) return task('go');
     if (this.wrong > WRONG && leg.wheel) return task('stop');
     // 돌다가 곧게 갈 때는 가면서 핸들을 놓고, 나머지는 멈춘다.
-    if (leg.wheel && after && after.gear === leg.gear && !after.wheel) {
-      const ahead = coast(speed, car.wheel) / TIGHT_TURN + speed * REACT * 0.7;
-      const release = leg.length <= ahead;
-      return task(release ? 'release' : 'keep', { then: 'release', wheel: release ? 0 : leg.wheel, left: Math.max(0, leg.length - ahead) });
-    }
-    return task(leg.length <= stopping(speed) + speed * REACT ? 'stop' : 'keep');
+    const easy = leg.wheel !== 0 && after?.gear === leg.gear && !after.wheel;
+    const left = leg.length - (easy ? coast(speed, car.wheel) / TIGHT_TURN + speed * this.react : halt);
+    if (left > 0) return task('keep', { then: easy ? 'release' : 'stop', left });
+    return easy ? task('release', { then: 'release', wheel: 0, left: 0 }) : task('stop', { left: 0 });
+  }
+
+  /** 다 돌고 곧게 들어가는 중인지. 그러면 핸들을 살짝살짝 돌려 바로잡는다. 한번 들어서면 많이 벗어나지 않는 한 이어 간다. */
+  private ending({ wheel }: Driven): boolean {
+    const { v, turn } = this.spot;
+    if (this.final) return Math.abs(v) < TRIM.side && Math.abs(turn) < TRIM.turn;
+    const [leg, after, more] = this.plan?.legs ?? [];
+    if (!leg || leg.gear > 0 || more) return false;
+    return leg.wheel === 0 ? !after : after?.wheel === 0 && leg.length < TRIM.reach && Math.abs(wheel) < 0.6;
+  }
+
+  /** 지금 멈추라고 하면 다 멈출 때까지 가는 거리(m). 알아듣는 동안에는 조금 더 빨라질 수 있다. */
+  private halt({ gear, creep }: Driven, speed: number): number {
+    const top = creep[gear === 'R' ? 'R' : 'D'];
+    const then = speed < top ? top - (top - speed) * Math.exp((-CREEP.pull * this.react) / top) : speed;
+    return ((speed + then) / 2) * this.react + stopping(then);
   }
 
   /** 칸과 나란해지려면 핸들을 어느 쪽으로 돌려야 하는지. 바르면 0 */
   private straighten({ wheel }: Driven, speed: number, left: number): Wheel {
     const { v, turn } = this.spot;
-    const wish = left < TRIM.end ? 0 : Math.sign(v) * Math.min(TRIM.most, Math.max(0, Math.abs(v) - TRIM.dead) * TRIM.rate);
-    // 핸들을 놓으면 더 돌고 나서 틀어져 있을 각도. 뒤로 갈 때 왼쪽으로 돌리면 차는 오른쪽으로 돈다. 놓으라는 말을 듣고 놓을 때까지 도는 것도 셈에 넣는다.
-    const late = this.trim ? REACT : 0;
-    const grown = Math.min(1, Math.abs(wheel) + late);
-    const error = turn - Math.sign(wheel) * (coast(speed, grown) + (speed * late * Math.tan(0.61 * Math.abs(wheel))) / WHEELBASE) - wish;
+    // 늦게 알아듣는 사람에게는 조금만 비스듬하게 한다.
+    const most = TRIM.most * Math.min(1, Math.max(0.3, (0.8 - this.react) / 0.45));
+    const wish = left < TRIM.end ? 0 : Math.sign(v) * Math.min(most, Math.max(0, Math.abs(v) - TRIM.dead) * TRIM.rate);
+    // 핸들을 놓으면 더 돌고 나서 틀어져 있을 각도. 뒤로 갈 때 왼쪽으로 돌리면 차는 오른쪽으로 돈다.
+    const now = Math.abs(wheel);
+    const error = turn - Math.sign(wheel) * (this.trim ? this.nudge(speed, now) : coast(speed, now)) - wish;
     if (this.trim) return error * this.trim > TRIM.off ? this.trim : 0;
-    // 놓은 핸들이 다 풀린 다음에 다시 본다.
-    return Math.abs(error) > TRIM.on && Math.abs(wheel) < TRIM.settled ? (Math.sign(error) as Wheel) : 0;
+    // 놓은 핸들이 다 풀린 다음에 다시 본다. 아무리 짧게 돌려도 더 많이 틀어질 만큼이면 그대로 둔다.
+    return now < TRIM.settled && Math.abs(error) > Math.max(TRIM.on, this.nudge(speed, 0) * 0.65) ? (Math.sign(error) as Wheel) : 0;
   }
 
-  /** 이대로 가면 멈추기 전에 부딪히는지 */
-  private closing({ speed: v, wheel }: Driven, speed: number): boolean {
+  /** 핸들을 now만큼 돌린 채 놓으라는 말을 들으면, 알아듣고 놓아서 다 풀릴 때까지 도는 각도(라디안) */
+  private nudge(speed: number, now: number): number {
+    const grown = Math.min(1, now + Math.max(this.react * 0.6, this.react - 0.14));
+    return (speed * this.react * Math.tan(0.305 * (now + grown))) / WHEELBASE + coast(speed, grown);
+  }
+
+  /** 이대로 가면 멈추기 전에 부딪히는지. halt는 멈출 때까지 가는 거리 */
+  private closing({ speed: v, wheel }: Driven, speed: number, halt: number): boolean {
     const way = v > 0 ? 1 : -1;
-    const reach = stopping(speed) + speed * REACT;
     const now = this.room.gap(this.spot, 1);
     let { u, v: side, turn } = this.spot;
-    for (let gone = 0; gone < reach; gone += 0.1) {
+    for (let gone = 0; gone < halt; gone += 0.1) {
       // 놓은 핸들은 0.5초에 걸쳐 풀린다.
       const held = this.easing ? Math.sign(wheel) * Math.max(0, Math.abs(wheel) - (gone / speed) * 2) : wheel;
       turn += (Math.tan(0.61 * held) / WHEELBASE) * way * 0.1;

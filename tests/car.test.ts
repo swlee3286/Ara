@@ -81,6 +81,17 @@ describe('차', () => {
     expect(car.gear).toBe('D');
   });
 
+  it('D에 둔 채 시동을 껐으면 기어를 P로 옮기고 다시 걸 수 있다', () => {
+    const car = ready();
+    car.advance(0.5, BRAKE);
+    expect(car.toggleEngine()).toBeNull();
+    expect(car.toggleEngine()).toBe('gear');
+    expect(car.shift('R')).toBe('engine');
+    expect(car.shift('P')).toBeNull();
+    expect(car.toggleEngine()).toBeNull();
+    expect(car.engine).toBe(true);
+  });
+
   it('R에 넣으면 뒤로 가고, 핸들을 왼쪽으로 돌리면 차 뒤쪽이 왼쪽으로 간다', () => {
     const car = ready();
     car.advance(0.5, BRAKE);

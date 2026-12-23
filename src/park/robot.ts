@@ -1,21 +1,24 @@
 /** 선생님이 시키는 대로만 키를 누르는 운전자. 시범을 보일 때와 자동 시험에서 쓴다. */
 import type { Car, Pedals } from '../car/car';
-import type { Task } from './coach';
+import { nameOf, type Task } from './coach';
 
 export class Pupil {
-  private seen = '';
-  private waited = 0;
+  private clock = 0;
+  private last = '';
+  /** 들었지만 아직 하지 않은 말 */
+  private readonly heard: { at: number; task: Task }[] = [];
   private doing: Task | null = null;
 
   /** delay는 말을 듣고 움직이기까지 걸리는 시간(초) */
-  constructor(private readonly delay = 0.25) {}
+  constructor(public delay = 0.25) {}
 
-  /** 지금 누르고 있을 키. 기어와 시동은 바로 바꾼다. */
+  /** 지금 누르고 있을 키. 들은 차례대로 하고, 기어와 시동은 바로 바꾼다. */
   follow(task: Task, car: Car, dt: number): Pedals {
-    const name = `${task.act} ${task.gear} ${task.wheel}`;
-    if (name !== this.seen) Object.assign(this, { seen: name, waited: 0 });
-    this.waited += dt;
-    if (this.waited >= this.delay) this.doing = task;
+    this.clock += dt;
+    const name = nameOf(task);
+    if (name !== this.last) this.heard.push({ at: this.clock, task });
+    this.last = name;
+    while (this.heard.length && this.heard[0].at <= this.clock - this.delay) this.doing = this.heard.shift()!.task;
     return this.hands(car);
   }
 

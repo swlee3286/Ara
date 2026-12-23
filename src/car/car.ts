@@ -108,8 +108,8 @@ export class Car {
   distance = 0;
   /** 핸들을 돌린 정도(-1~1). 왼쪽이 + */
   wheel = 0;
-  /** 페달을 모두 떼었을 때 저절로 굴러가는 빠르기(m/s) */
-  creep = CREEP.speed;
+  /** 페달을 모두 떼었을 때 저절로 굴러가는 빠르기(m/s). 앞으로 갈 때와 뒤로 갈 때 */
+  creep: Readonly<Record<'D' | 'R', number>> = { D: CREEP.speed, R: CREEP.speed };
 
   private held = 0;
   private frontZ = 0;
@@ -151,7 +151,8 @@ export class Car {
 
   shift(gear: Gear): Refusal | null {
     if (gear === this.gear) return null;
-    if (!this.engine) return 'engine';
+    // 시동이 꺼져 있어도 P와 N에는 넣을 수 있다. 그래야 D에 둔 채 끈 시동을 다시 걸 수 있다.
+    if (!this.engine && gear !== 'P' && gear !== 'N') return 'engine';
     if (this.brake < 0.1) return 'brake';
     const wrongWay = gear === 'P' ? Math.abs(this.speed) > 0.3 : gear === 'R' ? this.speed > 0.6 : gear === 'D' && this.speed < -0.6;
     if (wrongWay) return 'moving';
@@ -227,15 +228,16 @@ export class Car {
     const way = gear === 'D' ? 1 : gear === 'R' ? -1 : 0;
     // 기어 방향으로 얼마나 빨리 가고 있는지
     const along = v * way;
+    const slow = this.creep[gear === 'R' ? 'R' : 'D'];
     let drive = -GRAVITY * Math.sin(this.pitch);
     if (engine && way) {
       const pull = way > 0 ? PULL / (1 + (v / 10) ** 2) : REVERSE_PULL * clamp((REVERSE_LIMIT - along) / 1.5, 0, 1);
-      const creep = CREEP.pull * clamp(1 - along / this.creep, 0, 1);
+      const creep = CREEP.pull * clamp(1 - along / slow, 0, 1);
       // 브레이크를 밟는 동안에는 천천히 가려는 힘을 뺀다.
       drive += way * (pull * this.gas + creep * (1 - clamp(this.brake * 4, 0, 1)));
     }
     let hold = ROLLING + this.brake * BRAKES + (this.parking ? PARKING_BRAKE : 0) + (gear === 'P' ? 12 : 0);
-    if (engine && way && this.gas < 0.02 && along > this.creep) hold += ENGINE_BRAKE;
+    if (engine && way && this.gas < 0.02 && along > slow) hold += ENGINE_BRAKE;
     if (Math.abs(v) < 1e-6) {
       if (Math.abs(drive) <= hold) return 0;
       return (drive - Math.sign(drive) * hold) * STEP;
