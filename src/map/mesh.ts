@@ -186,6 +186,7 @@ export class MeshBuilder {
       const box = new Box3();
       const p = new Vector3();
       for (const k of list) box.expandByPoint(p.fromBufferAttribute(all.getAttribute('position'), k));
+      part.boundingBox = box;
       part.boundingSphere = box.getBoundingSphere(new Sphere());
       return part;
     });

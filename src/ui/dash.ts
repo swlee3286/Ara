@@ -24,14 +24,14 @@ function onDash([x, z]: Pt, y: number): Vector3 {
 }
 
 /** 옆모습을 차의 폭만큼 늘인 면 */
-function sweep(mesh: MeshBuilder, line: readonly Pt[], look: Look, from = RIGHT - 0.02, to = LEFT + 0.02, steps = 44): void {
+function sweep(mesh: MeshBuilder, line: readonly Pt[], look: Look, from = RIGHT - 0.02, to = LEFT + 0.02, steps = 36): void {
   net(mesh, range(from, to, steps).map((y) => line.map((p) => onDash(p, y))), look);
 }
 
 /** 옆모습: 앞유리 밑에서 운전자 쪽으로 넘어오는 윗면, 그 아래의 나무 띠, 무릎 쪽으로 내려가는 아랫면 */
-const UPPER: Pt[] = curve<Pt>([[1.236, -0.404], [1.15, -0.357], [1.02, -0.304], [0.9, -0.272], [0.8, -0.2575], [0.738, -0.2545], [0.713, -0.2572], [0.7005, -0.267], [0.6975, -0.281], [0.6985, -0.2965]], 4);
+const UPPER: Pt[] = curve<Pt>([[1.236, -0.404], [1.15, -0.357], [1.02, -0.304], [0.9, -0.272], [0.8, -0.2575], [0.738, -0.2545], [0.713, -0.2572], [0.7005, -0.267], [0.6975, -0.281], [0.6985, -0.2965]], 3);
 const STRIP: Pt[] = curve<Pt>([[0.697, -0.3035], [0.6915, -0.309], [0.69, -0.32], [0.6915, -0.331], [0.6965, -0.336]], 3);
-const LOWER: Pt[] = curve<Pt>([[0.696, -0.342], [0.679, -0.3435], [0.6685, -0.3485], [0.6635, -0.358], [0.662, -0.376], [0.661, -0.41], [0.654, -0.455], [0.636, -0.505], [0.606, -0.555], [0.585, -0.62], [0.6, -0.76], [0.7, -0.98]], 3);
+const LOWER: Pt[] = curve<Pt>([[0.696, -0.342], [0.679, -0.3435], [0.6685, -0.3485], [0.6635, -0.358], [0.662, -0.376], [0.661, -0.41], [0.654, -0.455], [0.636, -0.505], [0.606, -0.555], [0.585, -0.62], [0.6, -0.76], [0.7, -0.98]], 2);
 
 /** 옆모습 line을 늘인 면에서 높이가 z인 곳의 자리와 면이 보는 쪽. 높이는 차 한가운데에서 잰다. */
 function spotOn(line: readonly Pt[], y: number, z: number): { p: Vector3; face: Vector3 } {
@@ -106,7 +106,7 @@ function layers(mesh: MeshBuilder): void {
 function slab(mesh: MeshBuilder): void {
   const { from, to, tall } = SLAB;
   const [w, middle, round] = [to - from, (from + to) / 2, 0.012];
-  plate(mesh, w, tall, round, (a, b, lift) => onSlab(middle + a, b, lift), gloss, { thick: 0.0045, bevel: 0.0012, cols: 44 });
+  plate(mesh, w, tall, round, (a, b, lift) => onSlab(middle + a, b, lift), gloss, { thick: 0.0045, bevel: 0.0012, cols: 40, rows: 1 });
   const edge = roundRect(w - 0.0008, tall - 0.0008, round, 6)(0);
   const ring = edge.flatMap((p, i): Pt[] => {
     const q = edge[(i + 1) % edge.length];
@@ -115,7 +115,7 @@ function slab(mesh: MeshBuilder): void {
   });
   bar(mesh, ring.map(([a, b]) => onSlab(middle + a, b, -0.0046).toArray() as Vec), 0.0026, 0.0013, metal, { up: [1, 0, 0], sides: 8, closed: true });
   // 유리 뒤의 두툼한 몸통. 안으로 들어가 있어 화면이 떠 보인다.
-  plate(mesh, w - 0.012, tall - 0.012, round, (a, b, lift) => onSlab(middle + a, b, lift - 0.0062), dark, { thick: 0.02, bevel: 0.004, cols: 44 });
+  plate(mesh, w - 0.012, tall - 0.012, round, (a, b, lift) => onSlab(middle + a, b, lift - 0.0062), dark, { thick: 0.02, bevel: 0.004, cols: 24, rows: 1 });
 }
 
 /** 핸들 축을 감싼 덮개 */

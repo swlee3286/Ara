@@ -205,8 +205,8 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
     for (const { id, at, half, p } of zebras) {
       const edge = at - half - s - BODY.front;
       if (edge < -0.5 || edge > Math.min(room, 45)) continue;
-      // 급히 서야 할 만큼 가까우면 그대로 지나간다.
-      if (edge > (car.speed * car.speed) / 14 && crowd.people.crossing(id, p[0], p[1])) room = Math.min(room, Math.max(0, edge - 0.7));
+      // 급히 서도 횡단보도에 한참 올라설 만큼 가까우면 그대로 지나간다.
+      if (edge + 0.6 > (car.speed * car.speed) / 14 && crowd.people.crossing(id, p[0], p[1])) room = Math.min(room, Math.max(0, edge - 0.7));
     }
     // 내 길 바로 앞의 사람
     const near = crowd.people.list.filter(({ x, y }) => Math.hypot(x - car.x, y - car.y) < BODY.front + 9);

@@ -383,8 +383,10 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         if (q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0) return 1.0;
         const vec2 t = vec2(1.55, 0.6) / ${DENSITY}.0;
         q.z -= 0.0003;
-        return 0.25 * (closer(cabinMap, vec3(q.xy + t, q.z)) + closer(cabinMap, vec3(q.xy - t, q.z))
-          + closer(cabinMap, vec3(q.x + t.y, q.y - t.x, q.z)) + closer(cabinMap, vec3(q.x - t.y, q.y + t.x, q.z)));
+        float a = closer(cabinMap, vec3(q.xy + t, q.z)) + closer(cabinMap, vec3(q.xy - t, q.z));
+        // 그림자의 가장자리에서만 두 번 더 살펴 부드럽게 한다.
+        if (a == 0.0 || a == 2.0) return a * 0.5;
+        return 0.25 * (a + closer(cabinMap, vec3(q.x + t.y, q.y - t.x, q.z)) + closer(cabinMap, vec3(q.x - t.y, q.y + t.x, q.z)));
       }
 
       ${indoors ? OUTSIDE : ''}
@@ -421,8 +423,17 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         } else {
           float graze = 1.0 - max(-dot(view, n), 0.0);
           graze *= graze * graze * graze * graze;
-          vec3 image = mirrored(carWay * way, vTouch.z);
-          ${indoors ? 'image = mix(sky * 0.5, mix(vec3(dot(image, vec3(0.3, 0.5, 0.2))), image, 0.35), outside(vSpot, way));' : ''}
+          ${
+            indoors
+              ? `// 차 안쪽이 비치는 곳은 하늘을 셈하지 않는다.
+          vec3 image = sky * 0.5;
+          float open = outside(vSpot, way);
+          if (open > 0.0) {
+            vec3 beyond = mirrored(carWay * way, vTouch.z);
+            image = mix(image, mix(vec3(dot(beyond, vec3(0.3, 0.5, 0.2))), beyond, 0.35), open);
+          }`
+              : 'vec3 image = mirrored(carWay * way, vTouch.z);'
+          }
           c += (image * (vTouch.w + vShine.x * graze) + glint) * (metal ? vPaint : vec3(1.0));
         }
         gl_FragColor = vec4(shown(c), 1.0);

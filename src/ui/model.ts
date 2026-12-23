@@ -105,9 +105,10 @@ export const oval =
 export function pad(mesh: MeshBuilder, at: Matrix4, outline: Outline, look: Look, { depth, bevel = 0.004, dome = 0 }: { depth: number; bevel?: number; dome?: number }): void {
   const ring = (inset: number, z: number, scale = 1) => outline(inset).map(([x, y]) => new Vector3(x * scale, y * scale, z).applyMatrix4(at));
   const rows: Vector3[][] = [];
-  const inner = dome ? [0, 0.3, 0.55, 0.78, 0.92] : [0, 0.6];
+  // 거의 평평한 판과 아주 작은 모서리는 점을 아낀다.
+  const inner = !dome ? [0] : Math.abs(dome) < 0.003 ? [0, 0.6] : [0, 0.3, 0.55, 0.78, 0.92];
   for (const s of inner) rows.push(ring(bevel, dome * (1 - s * s), s));
-  const round = 5;
+  const round = bevel < 0.0016 ? 2 : bevel < 0.005 ? 3 : 5;
   for (let k = 0; k <= round; k++) {
     const a = ((k / round) * Math.PI) / 2;
     rows.push(ring(bevel * (1 - Math.sin(a)), -bevel * (1 - Math.cos(a))));
@@ -124,9 +125,12 @@ export function plate(
   r: number,
   at: (a: number, b: number, lift: number) => Vector3,
   look: Look,
-  { thick = 0.004, bevel = 0.0014, dome = 0, cols = 10, rows = 4 }: { thick?: number; bevel?: number; dome?: number; cols?: number; rows?: number } = {},
+  { thick = 0.004, bevel = 0.0014, dome = 0, cols = 8, rows = dome ? 4 : 2 }: { thick?: number; bevel?: number; dome?: number; cols?: number; rows?: number } = {},
 ): void {
-  const steps = 5;
+  // 손톱만 한 단추는 모서리의 점을 아낀다.
+  const tiny = Math.max(w, h) < 0.045;
+  const steps = tiny ? 2 : 4;
+  const edge = tiny ? [0, 0.3] : [0, 0.12, 0.45];
   const corner = Array.from({ length: steps + 1 }, (_, i) => r * (1 - Math.cos((i / steps) * (Math.PI / 2))));
   const middle = Array.from({ length: cols - 1 }, (_, i) => r + ((w - 2 * r) * (i + 1)) / cols);
   const across = [...corner, ...middle, ...corner.map((v) => w - v).reverse()].map((a) => a - w / 2);
@@ -143,7 +147,8 @@ export function plate(
   };
   const column = (a: number, sunk: boolean) => {
     const top = half(a);
-    const down = [top, top - bevel * 0.12, top - bevel * 0.45, ...Array.from({ length: rows + 1 }, (_, i) => (top - bevel) * (1 - (2 * i) / rows)), bevel * 0.45 - top, bevel * 0.12 - top, -top];
+    const above = edge.map((k) => top - bevel * k);
+    const down = [...above, ...Array.from({ length: rows + 1 }, (_, i) => (top - bevel) * (1 - (2 * i) / rows)), ...above.map((b) => -b).reverse()];
     return [at(a, top, -thick), ...down.map((b) => at(a, b, sunk ? -thick : lift(a, b))), at(a, -top, -thick)];
   };
   const all = [column(across[0], true), ...across.map((a) => column(a, false)), column(across[across.length - 1], true)];

@@ -431,6 +431,7 @@ export class Drive {
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     this.board.draw(!this.quality.now.plain, () => {
       renderer.clear();
+      this.cockpit.trim(inner);
       inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
       if (!this.quality.now.plain) onTop(renderer, this.cockpit.glass, inner);
     });

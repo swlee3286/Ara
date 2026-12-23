@@ -2,7 +2,7 @@
  * 운전석 화면. 움직이지 않는 차 안쪽과 바깥쪽, 돌아가는 핸들, 방향지시등 막대, 거울 유리와 계기판을 모은다.
  * 자리는 모두 운전자의 눈을 기준으로 한다(x는 앞, y는 왼쪽, z는 위).
  */
-import { Matrix4, Mesh, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
+import { Frustum, Matrix4, Mesh, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Camera, type Quaternion, type Texture } from 'three';
 import { simplify, type Light } from '../map/light';
 import type { MapData } from '../map/types';
 import type { Detail } from '../map/world';
@@ -41,6 +41,7 @@ export class Cockpit {
   /** 풍경 위에 덧그리는 유리 */
   readonly glass = new Scene();
   private readonly cluster = new Cluster();
+  private readonly parts: Mesh[];
   readonly navi: Navi;
   private readonly wheel: Mesh;
   /** 핸들의 단추에 적힌 것과 핸들이 만드는 그림자. 핸들과 함께 돈다. */
@@ -62,7 +63,7 @@ export class Cockpit {
     const { parts, marks } = buildCabin();
     for (const part of parts) cabin.block(part);
     const skin = carSkin(light, ride, { open: cabin.bake(parts[0]), indoors: true });
-    for (const part of parts) this.add(new Mesh(part, skin), ORDER.inside);
+    this.parts = parts.map((part) => this.add(new Mesh(part, skin), ORDER.inside));
     const ink = markSkin(markSheet(sharp));
     this.add(new Mesh(buildMarks(marks), ink), ORDER.inside);
     this.add(new Mesh(buildBody(), carSkin(light, ride, { open: 1, indoors: false })), ORDER.outside);
@@ -101,6 +102,13 @@ export class Cockpit {
     }
     this.scene.add(mesh);
     return mesh;
+  }
+
+  /** 카메라에 들어올 수 없는 조각은 그리지 않는다. */
+  trim(camera: Camera): void {
+    camera.updateMatrixWorld();
+    const view = new Frustum().setFromProjectionMatrix(new Matrix4().multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse));
+    for (const part of this.parts) part.visible = view.intersectsBox(part.geometry.boundingBox!);
   }
 
   /** 얼마나 자세히 그릴지 바꾼다. */

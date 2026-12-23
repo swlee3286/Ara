@@ -25,6 +25,8 @@ const BLINK = { change: 34, turn: 45 };
 const BEND = { signal: 0.4, slow: 0.65 };
 /** 돌 때의 빠르기(m/s)와, 제한속도보다 이만큼(m/s) 천천히 달린다. */
 const SLOW = 26 / 3.6;
+/** 길이 span(m) 가는 동안 turn(라디안)보다 많이 굽으면 거의 멈출 듯이(m/s) 지나간다. */
+const CORNER = { span: 10, turn: 0.9, speed: 9 / 3.6 };
 const SPARE = 0.9;
 /** 이보다 오래(초) 멈춰 있으면 기어를 N에 둔다. */
 const NEUTRAL = 2;
@@ -42,8 +44,8 @@ interface Plan {
   shifts: Shift[];
   lamps: Part[];
   looks: Part[];
-  /** 천천히 도는 구간 */
-  bends: { from: number; to: number }[];
+  /** 천천히 도는 구간과 그때의 빠르기(m/s) */
+  bends: { from: number; to: number; top: number }[];
 }
 
 /** 코스를 어떻게 달릴지 미리 정한다. 차로를 바꾸는 자리만 코스와 다르고 지나는 길은 같다. */
@@ -101,6 +103,10 @@ export function planDrive(ways: Ways, route: Route): Plan {
       points.push(mix(on(low), on(low + 1), part));
     }
     add(points);
+    for (let s = from; s < far - CORNER.span; s += 2) {
+      const [a, b] = [along(path, s), along(path, s + CORNER.span)];
+      if (Math.abs(wrapAngle(b.heading - a.heading)) > CORNER.turn) plan.bends.push({ from: s - 1, to: s + CORNER.span + 5, top: CORNER.speed });
+    }
     for (const begin of begins) {
       const [x, y] = [from + begin - at, from + begin - at + CHANGE.span];
       plan.shifts.push({ from: x, to: y, way: side });
@@ -123,12 +129,12 @@ export function planDrive(ways: Ways, route: Route): Plan {
         plan.lamps.push({ from: on, to: far + 3, side: toward });
         turned = far;
       }
-      if (Math.abs(bend) > BEND.slow) plan.bends.push({ from: to - 1, to: far + 4 });
+      if (Math.abs(bend) > BEND.slow) plan.bends.push({ from: to - 1, to: far + 4, top: SLOW });
       if (toward === 'right' && Math.abs(bend) > BEND.signal) plan.looks.push({ from: to - 10, to: far - 1, side: 'right' });
       // 교통섬 옆길은 들어설 때부터 나올 때까지를 한 번 도는 것으로 본다.
       if (leaving) slip = { at: to, heading };
       if (joining && slip && to - slip.at < 130 && wrapAngle(along(next.pts, 3).heading - slip.heading) < -BEND.slow) {
-        plan.bends.push({ from: slip.at, to: far + 4 });
+        plan.bends.push({ from: slip.at, to: far + 4, top: SLOW });
         plan.looks.push({ from: slip.at + 2, to: slip.at + 14, side: 'right' });
       }
     }
@@ -186,7 +192,7 @@ export function exam(map: MapData, shapes: Shapes, ground: Surface, course: Cour
     },
     {
       shifts: plan.shifts,
-      top: (s) => Math.min(Math.max(2, limit(s) - SPARE), plan.bends.some((b) => s > b.from && s < b.to) ? SLOW : Infinity),
+      top: (s) => plan.bends.reduce((top, b) => (s > b.from && s < b.to ? Math.min(top, b.top) : top), Math.max(2, limit(s) - SPARE)),
       signal: (s) => at(plan.lamps, s),
       begin: (crowd, car, pass) => {
         mine = car;

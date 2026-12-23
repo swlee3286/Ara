@@ -1,6 +1,6 @@
-/** 차의 유리. 풍경을 다 그린 뒤에 그 위에 덧그린다: 앞유리 가장자리의 검은 띠와 점무늬, 위쪽의 푸른 띠, 옆 창의 옅은 색 */
+/** 앞유리의 가장자리. 풍경을 다 그린 뒤에 그 위에 덧그린다: 검은 띠와 점무늬, 위쪽의 푸른 띠 */
 import { BufferAttribute, BufferGeometry, DoubleSide, ShaderMaterial, Vector3 } from 'three';
-import { GLASS, LEFT, MIDDLE, MIRRORS, RIGHT } from './shell';
+import { GLASS, MIDDLE, MIRRORS } from './shell';
 
 /** 앞유리의 위아래 길이(m)와, 아래와 위에서 가운데부터 옆 끝까지의 길이. 옆 끝은 기둥 뒤에 숨는다. */
 const LONG = 1.13;
@@ -17,18 +17,24 @@ function onGlass(u: number, v: number): Vector3 {
   const out = 0.06 * v * (1 - v);
   return new Vector3(x + GLASS.x * out, MIDDLE + (WIDE[0] + (WIDE[1] - WIDE[0]) * v + BOW * v * (1 - v)) * u, z + GLASS.z * out);
 }
-/** 옆 창의 앞쪽 끝. 기둥을 따라 비스듬하다. */
-const frontOf = (z: number): number => (z < -0.055 ? 0.742 + ((-0.055 - z) / 0.36) * 0.388 : 0.742 - ((z + 0.055) / 0.347) * 0.42);
+/** 가운데는 비워 두고 띠가 있는 가장자리만 만든다: 가로 u와 세로 v의 처음과 끝 */
+const STRIPS = [
+  [-1, 1, 0, 0.128],
+  [-1, 1, 0.78, 1],
+  [-1, -0.86, 0.128, 0.78],
+  [0.86, 1, 0.128, 0.78],
+] as const;
 
 export function buildGlass(): BufferGeometry {
   const [spots, uvs, index]: [number[], number[], number[]] = [[], [], []];
-  const sheet = (wide: number, tall: number, at: (u: number, v: number) => Vector3, more: number) => {
+  for (const [u0, u1, v0, v1] of STRIPS) {
+    const [wide, tall] = [Math.ceil((u1 - u0) * 9), Math.ceil((v1 - v0) * 12)];
     const from = spots.length / 3;
     for (let i = 0; i <= wide; i++) {
       for (let k = 0; k <= tall; k++) {
-        const [u, v] = [(2 * i) / wide - 1, k / tall];
-        spots.push(...at(u, v).toArray());
-        uvs.push(u + more, v);
+        const [u, v] = [u0 + ((u1 - u0) * i) / wide, v0 + ((v1 - v0) * k) / tall];
+        spots.push(...onGlass(u, v).toArray());
+        uvs.push(u, v);
       }
     }
     for (let i = 0; i < wide; i++) {
@@ -37,13 +43,7 @@ export function buildGlass(): BufferGeometry {
         index.push(a, a + tall + 1, a + tall + 2, a, a + tall + 2, a + 1);
       }
     }
-  };
-  sheet(20, 12, onGlass, 0);
-  // 옆 창은 색만 옅게 넣는다. 가로 값을 10 넘게 적어 앞유리와 가린다.
-  for (const [y, way] of [[LEFT, 1], [RIGHT, -1]]) sheet(4, 6, (u, v) => {
-    const z = -0.36 + 0.66 * v;
-    return new Vector3(-1.3 + (frontOf(z) + 1.3) * (u * 0.5 + 0.5), y + (0.024 - 0.076 * v) * way, z);
-  }, 20);
+  }
   const shape = new BufferGeometry();
   shape.setAttribute('position', new BufferAttribute(new Float32Array(spots), 3));
   shape.setAttribute('uv', new BufferAttribute(new Float32Array(uvs), 2));
@@ -63,10 +63,6 @@ export function glassSkin(): ShaderMaterial {
     fragmentShader: `
       varying vec2 vUv;
       void main() {
-        if (vUv.x > 10.0) {
-          gl_FragColor = vec4(0.03, 0.05, 0.05, 0.11);
-          return;
-        }
         // 가장자리에서 떨어진 거리(m)
         float bow = ${BOW} * vUv.y * (1.0 - vUv.y);
         vec2 p = vec2(vUv.x * (mix(${WIDE[0]}, ${WIDE[1]}, vUv.y) + bow), vUv.y * ${LONG.toFixed(2)});
@@ -85,9 +81,7 @@ export function glassSkin(): ShaderMaterial {
         float black = edge < 0.0 ? 1.0 : dots;
         // 햇빛을 덜어 주는 위쪽의 푸른 띠
         float shade = smoothstep(0.24, 0.02, top) * 0.3;
-        vec3 tint = mix(vec3(0.62, 0.70, 0.74), vec3(0.05, 0.17, 0.25), clamp(shade * 4.0, 0.0, 1.0));
-        float veil = 0.016 + shade;
-        gl_FragColor = vec4(mix(tint, vec3(0.012), black), max(veil, black * 0.985));
+        gl_FragColor = vec4(mix(vec3(0.05, 0.17, 0.25), vec3(0.012), black), max(shade, black * 0.985));
       }`,
   });
 }

@@ -17,8 +17,14 @@ const smooth = (a: number, b: number, v: number): number => {
 const move = (at: Matrix4, x: number, y: number, z = 0): Matrix4 => at.clone().multiply(new Matrix4().makeTranslation(x, y, z));
 const wall = (way: Way): number => (way === 1 ? LEFT : RIGHT);
 
-/** 창문턱의 선: 앞뒤 자리 x에서 벽보다 바깥으로 나간 정도와 높이 */
-const SILL = curve<Vec>([[1.12, 0.012, -0.341], [0.8, 0.012, -0.3075], [0.3, 0.006, -0.284], [-0.4, 0, -0.271], [-1.25, 0, -0.262]], 9);
+/** 창문턱의 선: 앞뒤 자리 x에서 벽보다 바깥으로 나간 정도와 높이. 팔걸이가 솟는 곳은 촘촘하고 곧은 곳은 성기다. */
+const SILL = ((line: Vec[]) =>
+  [1.12, 1.03, 0.94, 0.85, 0.75, 0.64, 0.52, 0.47, 0.42, 0.37, 0.32, 0.15, -0.1, -0.32, -0.37, -0.42, -0.47, -0.6, -0.9, -1.25].map((x): Vec => {
+    const k = Math.max(1, line.findIndex((p) => p[0] <= x));
+    const [a, b] = [line[k - 1], line[k]];
+    const t = (x - a[0]) / (b[0] - a[0]);
+    return [x, a[1] + (b[1] - a[1]) * t, a[2] + (b[2] - a[2]) * t];
+  }))(curve<Vec>([[1.12, 0.012, -0.341], [0.8, 0.012, -0.3075], [0.3, 0.006, -0.284], [-0.4, 0, -0.271], [-1.25, 0, -0.262]], 9));
 
 /** 문의 옆모습을 창문턱을 따라 늘인 면. 점은 안으로 들어온 정도와 턱에서 잰 높이이고, x에 따라 바꿀 수 있다. */
 function skin(mesh: MeshBuilder, way: Way, line: readonly Pt[] | ((x: number) => Pt[]), look: Look): void {
@@ -39,13 +45,13 @@ const rest = (x: number): number => smooth(0.5, 0.34, x) * smooth(-0.48, -0.34, 
 function door(mesh: MeshBuilder, marks: Marks, way: Way): void {
   // 창유리를 닦는 고무, 가죽을 씌운 턱, 나무 띠와 금속 선
   skin(mesh, way, [[-0.03, 0.006], [-0.024, 0.0125], [-0.0155, 0.0135], [-0.0135, 0.0105]], rubber);
-  skin(mesh, way, curve<Pt>([[-0.0135, 0.0105], [-0.0055, 0.0172], [0.009, 0.018], [0.0235, 0.0125], [0.0325, 0.002], [0.035, -0.0115]], 4), top);
+  skin(mesh, way, curve<Pt>([[-0.0135, 0.0105], [-0.0055, 0.0172], [0.009, 0.018], [0.0235, 0.0125], [0.0325, 0.002], [0.035, -0.0115]], 3), top);
   skin(mesh, way, [[0.035, -0.0115], [0.026, -0.0125], [0.026, -0.0155], [0.033, -0.0165]], hole);
   skin(mesh, way, curve<Pt>([[0.033, -0.0165], [0.037, -0.022], [0.0378, -0.031], [0.0365, -0.04], [0.0325, -0.0455]], 3), wood);
   bar(mesh, SILL.map(([x, out, z]): Vec => [x, wall(way) + (out - 0.0355) * way, z - 0.0482]), 0.002, 0.0017, metal, { sides: 8 });
   skin(mesh, way, [[0.0325, -0.0505], [0.026, -0.0515], [0.026, -0.0545], [0.034, -0.0555]], hole);
   const line = SILL.map(([x]) => onDoor(way, x, 0.0088, 0.0292));
-  stitches(mesh, line.slice(6, 34), () => new Vector3(0, -0.6 * way, 0.8), thread, { long: 0.0052, wide: 0.0011, gap: 0.0082 });
+  stitches(mesh, line.slice(3, -1), () => new Vector3(0, -0.6 * way, 0.8), thread, { long: 0.0052, wide: 0.0011, gap: 0.0082 });
 
   // 가죽을 씌운 문의 가운데, 앞으로 나온 팔걸이, 단단한 아래쪽
   skin(mesh, way, curve<Pt>([[0.034, -0.0555], [0.045, -0.0585], [0.0515, -0.068], [0.0545, -0.09], [0.0555, -0.125], [0.0545, -0.168]], 3), tan);
@@ -53,7 +59,7 @@ function door(mesh: MeshBuilder, marks: Marks, way: Way): void {
     const out = rest(x);
     return curve<Pt>([[0.0545, -0.168], [0.052 + 0.012 * out, -0.1765 - 0.004 * (1 - out)], [0.0525 + 0.043 * out, -0.18 - 0.012 * (1 - out)], [0.053 + 0.062 * out, -0.1865 - 0.016 * (1 - out)], [0.0535 + 0.067 * out, -0.2 - 0.016 * (1 - out)], [0.053 + 0.058 * out, -0.224], [0.0515 + 0.026 * out, -0.262], [0.049 + 0.004 * out, -0.306]], 3);
   }, tan);
-  const edge = range(0.47, -0.45, 40).map((x) => onDoor(way, x, -0.1855 - 0.015 * (1 - rest(x)), 0.0548 + 0.0585 * rest(x)));
+  const edge = range(0.47, -0.45, 24).map((x) => onDoor(way, x, -0.1855 - 0.015 * (1 - rest(x)), 0.0548 + 0.0585 * rest(x)));
   stitches(mesh, edge, () => new Vector3(0, -0.5 * way, 0.86), thread, { long: 0.0052, wide: 0.0011, gap: 0.0082 });
   skin(mesh, way, [[0.049, -0.306], [0.041, -0.3075], [0.041, -0.311], [0.0475, -0.312]], hole);
   skin(mesh, way, curve<Pt>([[0.0475, -0.312], [0.05, -0.325], [0.0475, -0.42], [0.041, -0.55], [0.03, -0.76]], 3), { ...top, finish: 'soft' });
@@ -223,8 +229,8 @@ function cushion(mesh: MeshBuilder, at: Matrix4, w: number, h: number, { ribs, w
   }
 }
 
-/** 옆자리: 방석, 등받이, 머리 받침과 뒷자리 */
-function seats(mesh: MeshBuilder): void {
+/** 옆자리: 방석, 등받이, 머리 받침 */
+function seat(mesh: MeshBuilder): void {
   const y = MIDDLE * 2;
   cushion(mesh, place([0.02, y, -0.6], [-0.14, 0, 1], [1, 0, 0]), 0.52, 0.52, { ribs: 7, wing: 0.035 });
   const back = place([-0.29, y, -0.25], [1, 0, 0.27]);
@@ -235,8 +241,8 @@ function seats(mesh: MeshBuilder): void {
     const post = [move(back, 0.055 * way, 0.29, -0.03), move(back, 0.055 * way, 0.35, -0.03)].map((m) => new Vector3().setFromMatrixPosition(m).toArray() as Vec);
     bar(mesh, post, 0.006, 0.006, metal, { up: [0, 1, 0], sides: 8 });
   }
-  cushion(mesh, place([-1.33, MIDDLE, -0.32], [1, 0, 0.25]), 1.42, 0.62, { ribs: 8, wing: 0.02 });
 }
+const bench = (mesh: MeshBuilder): void => cushion(mesh, place([-1.33, MIDDLE, -0.32], [1, 0, 0.25]), 1.42, 0.62, { ribs: 8, wing: 0.02 });
 
 /** 룸미러의 껍데기와, 앞유리에 붙은 카메라 덮개 */
 function roomMirror(mesh: MeshBuilder): void {
@@ -257,10 +263,6 @@ export function front(mesh: MeshBuilder, marks: Marks): void {
 export function sideOf(mesh: MeshBuilder, marks: Marks, way: Way): void {
   door(mesh, marks, way);
   frame(mesh, way);
-  posts(mesh, way);
 }
-export function behind(mesh: MeshBuilder, marks: Marks): void {
-  roof(mesh, marks);
-  floor(mesh);
-  seats(mesh);
-}
+/** 앞을 볼 때는 보이지 않는 것을 조각조각 나눈 것. 고개를 돌려 눈에 들어오는 조각만 그린다. */
+export const behind: ((mesh: MeshBuilder, marks: Marks) => void)[] = [(mesh) => posts(mesh, 1), (mesh) => posts(mesh, -1), roof, floor, seat, bench];

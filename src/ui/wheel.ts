@@ -26,8 +26,8 @@ const range = (from: number, to: number, steps: number): number[] => Array.from(
 
 /** 가죽 네 조각을 이어 감싼 테. 손이 닿는 양옆의 가죽에는 작은 구멍이 나 있다. */
 function rimOf(mesh: MeshBuilder): void {
-  const sides = 18;
-  const wrap = (from: number, to: number, look: Look, more = 0) => net(mesh, range(from, to, Math.max(2, Math.round((to - from) / 0.056))).map((a) => Array.from({ length: sides }, (_, j) => onRim(a, (j / sides) * TAU, more))), look, { ring: true });
+  const sides = 14;
+  const wrap = (from: number, to: number, look: Look, more = 0) => net(mesh, range(from, to, Math.max(1, Math.round((to - from) / 0.068))).map((a) => Array.from({ length: sides }, (_, j) => onRim(a, (j / sides) * TAU, more))), look, { ring: true });
   const joints = [-0.38, 0.98, Math.PI - 0.98, Math.PI + 0.38, TAU - 0.38];
   joints.slice(1).forEach((to, i) => wrap(joints[i] + 0.004, to - 0.004, i % 2 ? leather : GRIP));
   // 조각이 만나는 자리의 파인 금
@@ -37,7 +37,7 @@ function rimOf(mesh: MeshBuilder): void {
 
   // 안쪽에서 가죽을 맞대어 꿰맨 자리: 가는 금 위를 비스듬히 건너는 실
   const seam = 2.42;
-  bar(mesh, range(0, TAU, 160).slice(0, -1).map((a) => onRim(a, seam, -0.0002).toArray() as Vec), 0.0009, 0.0007, hole, { sides: 5, closed: true });
+  bar(mesh, range(0, TAU, 100).slice(0, -1).map((a) => onRim(a, seam, -0.0002).toArray() as Vec), 0.0009, 0.0007, hole, { sides: 4, closed: true });
   const count = 168;
   for (let k = 0; k < count; k++) {
     const a = (k / count) * TAU;
