@@ -2,6 +2,7 @@
 import { BODY, WHEELBASE, type Car } from '../src/car/car';
 import type { Surface } from '../src/car/surface';
 import type { Course } from '../src/course/course';
+import { shiftOf, type Route } from '../src/course/route';
 import { dist, intersect } from '../src/map/geom';
 import { crossingEnds } from '../src/map/marks';
 import { random } from '../src/map/random';
@@ -101,6 +102,8 @@ function blockedAt(path: (s: number) => Pt3, s: number, car: Car, others: readon
     // 내 앞 범퍼보다 앞에 있는 앞차인지. 나란한 차는 지나갈 때까지 기다린다.
     .map(({ box, speed }) => ({ box, speed, leads: (box.x - car.x) * cos + (box.y - car.y) * sin - box.back > BODY.front - 1 }));
   if (!near.length) return Infinity;
+  // 핸들을 꺾은 채로 조금 더 가면 닿을 만큼 가까운 차
+  for (let d = 0.4; d < 3; d += 0.4) if (near.some(({ box }) => overlap(onward(car, d), box, 0.1))) return Math.max(0, d - 0.7);
   for (let d = 1; d < most; d += 1) {
     const mine = boxAt(path, s + d);
     const later = d / Math.max(4, car.speed);
@@ -114,12 +117,31 @@ function blockedAt(path: (s: number) => Pt3, s: number, car: Car, others: readon
   return Infinity;
 }
 
-/** 길이 앞에서 옆 차로로 옮겨 가면 그쪽. 굽은 길이나 교차로에서는 null */
-function shifting(path: (s: number) => Pt3, s: number): Driver['signal'] {
-  const [a, b] = [boxAt(path, s), boxAt(path, s + 32)];
-  if (Math.cos(a.heading - b.heading) < 0.97) return null;
-  const left = (b.y - a.y) * Math.cos(b.heading) - (b.x - a.x) * Math.sin(b.heading);
-  return left > 1.6 ? 'left' : left < -1.6 ? 'right' : null;
+/** 옆 차로로 옮겨 가는 구간 */
+interface Shift {
+  from: number;
+  to: number;
+  way: 'left' | 'right';
+}
+
+const shiftsOn = ({ legs }: Route): Shift[] =>
+  legs
+    .filter(({ enter, leave }) => enter !== leave)
+    .map(({ enter, leave, from, to }) => {
+      const [begin, span] = shiftOf(to - from, leave - enter);
+      return { from: from + begin, to: from + begin + span, way: leave > enter ? 'right' : 'left' };
+    });
+
+/** way쪽 옆 차로에 나란하거나 곧 따라붙을 차가 있는지 */
+function besideMe({ x, y, z, heading, speed }: Car, way: Shift['way'], others: readonly Vehicle[]): boolean {
+  const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+  return others.some((c) => {
+    if (Math.abs(c.z - z) > 2 || Math.cos(c.heading - heading) < 0.9) return false;
+    const [ahead, left] = [(c.x - x) * cos + (c.y - y) * sin, (c.y - y) * cos - (c.x - x) * sin];
+    const over = way === 'left' ? left : -left;
+    const faster = c.speed - speed;
+    return over > 1.6 && over < 5 && ahead + c.size.front > -BODY.back - 2 - 2 * Math.max(0, faster) && ahead - c.size.back < BODY.front + 2 + 1.5 * Math.max(0, -faster);
+  });
 }
 
 /** 코스 하나를 달린다. */
@@ -127,6 +149,7 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
   const crowd = new Crowd(shapes, random(seed));
   const law = new Lawful(linesOn(map, shapes.signals, route), clock);
   const zebras = zebrasOn(map, route.path);
+  const shifts = shiftsOn(route);
   const points: Pt3[] = [];
   for (let i = 1, far = 0; i < route.path.length; i++) {
     const [a, b] = [route.path[i - 1], route.path[i]];
@@ -158,6 +181,9 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
         const met = meets(boxAt(path, s + d), near, [0.8, 0.5]) || (d < 3 && still < 6 && meets(onward(car, d), near, [0.45, 0.3]));
         if (met) room = Math.min(room, Math.max(0, d - 0.7));
       }
+      // 옆 차로가 비지 않았으면 옮겨 가기 전에 기다린다.
+      const shift = shifts.find((it) => it.from > s && it.from < s + 45);
+      if (shift && besideMe(car, shift.way, crowd.cars.list)) room = Math.min(room, shift.from - s - 0.5);
       // 오래 막혀 있으면 좁은 틈으로도 천천히 지나간다.
       if (still > 4) squeeze = seconds + 6;
       return Math.min(room, blockedAt(path, s, car, crowd.cars.list, Math.min(60, room + 4), seconds < squeeze ? 0.12 : 0.35));
@@ -166,7 +192,7 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
       me.box = car.box;
       me.speed = car.speed;
       const next = route.legs.find((l) => l.turn && l.to > s + 2 && l.to < s + 45 && (l.turn.kind === 'left' || l.turn.kind === 'right'));
-      me.signal = shifting(path, s) ?? (next?.turn!.kind as Driver['signal']) ?? null;
+      me.signal = shifts.find((it) => it.from < s + 30 && it.to > s + 5)?.way ?? (next?.turn!.kind as Driver['signal']) ?? null;
       crowd.advance(dt, time, me);
       time += dt;
       steps++;

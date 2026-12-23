@@ -2,7 +2,7 @@
 import { PlaneGeometry, type IUniform } from 'three';
 import { LAYER } from '../map/mesh';
 import type { Light } from '../map/light';
-import type { Person } from '../traffic/people';
+import { THRONG, type Person } from '../traffic/people';
 import { Flock, type Grade } from './flock';
 import { poseOf } from './gait';
 import { outfitOf, type Outfit } from './outfit';
@@ -11,7 +11,7 @@ import { personShape, TALL } from './person-shape';
 import { sunShadeSkin, underShadeSkin } from './shade';
 import { seenFrom, SIDES, type Side, type View } from './view';
 
-const ROOM = 200;
+const ROOM = THRONG.most + 10;
 /** 고운 모양과 보통 모양으로 그리는 거리(m). 보통 모양은 아무리 덜어 내도 near까지는 쓴다. */
 const REACH = { fine: 30, rough: 55, near: 12 };
 /** 땅에 눕힌 그늘을 그리는 거리(m) */

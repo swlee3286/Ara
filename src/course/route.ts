@@ -349,11 +349,14 @@ export class Router {
   }
 }
 
+/** 길이가 length인 도로에서 차로를 lanes개 옮길 때, 옮겨 가기 시작하는 자리와 옮겨 가는 동안 달리는 거리(m) */
+export const shiftOf = (length: number, lanes: number): [begin: number, span: number] => [Math.min(12, length * 0.15), Math.min(40 * Math.abs(lanes), length * 0.6)];
+
 /** 한 도로에서 달리는 선. 차로를 옮겨야 하면 앞쪽에서 비스듬히 옮겨 간다. */
 function lead(enter: Lane, leave: Lane, from: number, to: number, a: number, b: number): Pt3[] {
   if (enter === leave) return slice(enter.pts, from, to);
   const length = to - from;
-  const [begin, span] = [Math.min(12, length * 0.15), Math.min(40 * Math.abs(leave.index - enter.index), length * 0.6)];
+  const [begin, span] = shiftOf(length, leave.index - enter.index);
   const points: Pt3[] = [];
   const n = Math.max(6, Math.ceil(length / 5));
   for (let i = 0; i <= n; i++) {

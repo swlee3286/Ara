@@ -4,21 +4,28 @@
  * 인도에서는 연석을 따라 잰 자리(s)와 연석에서 떨어진 거리(d)로, 횡단보도에서는 건너온 거리(t)와 옆으로 비낀 거리(e)로
  * 움직인다. 화면 코드를 쓰지 않아 자동 시험에서도 그대로 걷는다.
  */
-import { nearest, wrapAngle } from '../map/geom';
-import type { BusStop, Pt3 } from '../map/types';
+import { distToEdge, nearest, wrapAngle } from '../map/geom';
+import { Grid } from '../map/grid';
+import type { BusStop, Pt, Pt3 } from '../map/types';
 import type { Box, Walls } from '../map/walls';
 import type { Driver, Walkers } from './cars';
 import { walkAt } from './signals';
 import { locate, placeOn, type Crossing, type Gate, type Path, type Side, type Slot, type Walks } from './walks';
 
 /** 운전자 둘레 이만큼(m) 안에 이만큼까지 걸어 다닌다. */
-export const THRONG = { reach: 190, most: 150 };
+export const THRONG = { reach: 190, most: 190 };
 /** 사람이 다닐 넓이보다 이만큼 더 먼 인도까지 미리 만들어 둔다(m). */
 const SOON = 160;
 /** 이보다 멀어지면 치운다. 이미 지나온 뒤쪽은 더 가까워도 치워서 앞쪽을 북적이게 한다(m). */
 const GONE = { ahead: 215, behind: 105 };
 /** 새 사람은 운전자에게서 이만큼 떨어진 곳에 나타난다(m). 훤히 보이는 곳이면 아주 멀어야 한다. */
 const APPEAR = { hidden: 35, seen: 130, first: 4 };
+/** 건물에 가려 보이지 않는 곳에 두는 몫 */
+const UNSEEN = 0.25;
+/** 길가의 북적임과, 건물에서 그만큼 북적이는 거리(m). 가게가 늘어선 길과 역 출입구 앞이 가장 북적이고 벌판은 한산하다. */
+const LIVELY = { shops: { busy: 1, reach: 18 }, homes: { busy: 0.36, reach: 45 }, works: { busy: 0.16, reach: 30 }, fields: 0.06 };
+/** 가장 북적이는 곳에서도 이보다 많이 나타나지 않는다: 인도 한쪽 span의 두 배(m) 안에서 걷는 사람, 횡단보도 앞에서 찬 자리의 몫, 정류장에 선 사람 */
+const FULL = { walk: 26, span: 22, gate: 0.6, stop: 7 };
 /** 새로 나타나는 사람 가운데 횡단보도 앞과 버스정류장에 서는 몫 */
 const SHARE = { crossing: 0.42, stop: 0.1 };
 /** 횡단보도를 만난 사람이 건너려고 할 몫과, 이만큼(m) 앞에서 마음을 정한다. 교통섬에서는 거의 모두 건넌다. */
@@ -136,6 +143,8 @@ export class People implements Walkers {
   /** 곧 필요해질 조금 먼 인도. 한꺼번에 만들면 멈칫하므로 한 번에 하나씩 미리 만든다. */
   private soon: Side[] = [];
   private middle = { x: Infinity, y: Infinity };
+  /** 건물의 벽과 역 출입구, 그 앞길의 북적임 */
+  private readonly fronts = new Grid<{ pts: readonly Pt[]; busy: number; reach: number }>(32);
   private time = 0;
   private wait = 0;
 
@@ -145,6 +154,13 @@ export class People implements Walkers {
     private readonly random: () => number = Math.random,
   ) {
     for (const crossing of walks.crossings) for (const zebra of crossing.zebras) this.crossings.set(zebra, crossing);
+    const { buildings, places } = walks.map;
+    const front = (pts: readonly Pt[], { busy, reach }: { busy: number; reach: number }) => {
+      const [xs, ys] = [0, 1].map((a) => pts.map((p) => p[a]));
+      this.fronts.add({ pts, busy, reach }, Math.min(...xs) - reach, Math.min(...ys) - reach, Math.max(...xs) + reach, Math.max(...ys) + reach);
+    };
+    for (const { kind, pts } of buildings) front(pts, kind === 'shop' ? LIVELY.shops : kind === 'factory' || kind === 'frame' ? LIVELY.works : LIVELY.homes);
+    for (const { kind, p } of places) if (kind === 'subway') front([p], LIVELY.shops);
   }
 
   /** 운전자가 새 자리로 옮겨 가면 그 둘레를 사람으로 채운다. */
@@ -154,7 +170,7 @@ export class People implements Walkers {
     this.turns.clear();
     this.time = time;
     this.index();
-    for (let i = 0; i < this.most * 4 && this.list.length < this.most; i++) this.appear(driver, true);
+    for (let i = 0; i < this.most * 5 && this.list.length < this.most; i++) this.appear(driver, true);
   }
 
   /** dt초 동안 걷는다. cars는 둘레의 다른 차 */
@@ -230,8 +246,8 @@ export class People implements Walkers {
     else if (person.mode === 'line') want = this.lineUp(person, dt);
     else if (person.mode === 'wait') this.hold(person, dt);
     else if (person.mode === 'cross') want = this.cross(person, dt);
-    // 인도 끝을 스치며 도는 차에서 물러선다.
-    if (person.mode !== 'cross' && person.shock <= 0) this.backOff(person, dt * 3, true);
+    // 인도 끝을 스치며 도는 차에서 물러선다. 막 건너려고 연석에 선 사람도 그렇다.
+    if ((person.mode !== 'cross' || person.t < 1) && person.shock <= 0) this.backOff(person, dt * 3, true);
     if (person.mode === 'cross') placeAcross(person.gate!, person.t, person.e, P);
     else placeOn(this.walks.path(person.side), person.s, person.d, P);
 
@@ -638,10 +654,23 @@ export class People implements Walkers {
       const behind = dx * c + dy * s < -10;
       if (d > (behind ? GONE.behind - 10 : THRONG.reach) || random() > place.weight * (behind ? 0.4 : 1)) continue;
       if (d < (first ? APPEAR.first : APPEAR.hidden)) continue;
-      if (!first && d < APPEAR.seen && !this.walls.between([box.x, box.y], [place.x, place.y])) continue;
+      const hidden = this.walls.between([box.x, box.y], [place.x, place.y]);
+      // 건물 뒤에는 적게 두어, 같은 수로도 운전자가 보는 길이 북적이게 한다.
+      if (hidden ? random() > UNSEEN : !first && d < APPEAR.seen) continue;
+      if (this.crowded(place)) continue;
       return this.enter(place);
     }
     return false;
+  }
+
+  /** 그 자리에 어울리는 만큼 이미 있는지 */
+  private crowded({ side, s, gate, stop, weight, x, y }: Place): boolean {
+    if (gate) {
+      const slots = this.walks.slotsOf(gate);
+      return slots.filter((slot) => this.taken.has(slot)).length > slots.length * FULL.gate * weight;
+    }
+    if (stop) return this.list.filter((p) => p.mode === 'stand' && Math.abs(p.x - x) < 10 && Math.abs(p.y - y) < 10).length >= FULL.stop;
+    return this.list.filter((p) => p.mode === 'walk' && p.side === side && Math.abs(p.s - s) < FULL.span).length >= Math.max(1, weight * FULL.walk);
   }
 
   private enter({ side, s, gate, stop, x, y }: Place): boolean {
@@ -659,7 +688,7 @@ export class People implements Walkers {
       const free = this.walks.slotsOf(gate).filter((it) => !this.taken.has(it));
       // 앞줄부터 채운다.
       const slot = free[Math.floor(random() ** 1.6 * free.length)];
-      if (!slot || free.length < this.walks.slotsOf(gate).length * 0.55) return false;
+      if (!slot) return false;
       this.taken.add(slot);
       Object.assign(person, { mode: 'wait', gate, slot, s: slot.s, d: slot.d, pause: 0.2 + random() * 1.1 });
     } else if (stop) {
@@ -740,13 +769,13 @@ export class People implements Walkers {
         if (!path.open[i]) continue;
         const [px, py] = [path.x[i], path.y[i]];
         if (Math.hypot(px - x, py - y) > reach) continue;
-        places.walk.push({ x: px, y: py, weight: base * (this.town(px, py) ? 1 : 0.2), side, s, gate: null, stop: null });
+        places.walk.push({ x: px, y: py, weight: base * this.lively(px, py), side, s, gate: null, stop: null });
       }
       for (const gate of side.gates) {
         if (!this.walks.usable(gate.crossing)) continue;
         const i = clamp(Math.round(gate.s / path.step), 0, path.x.length - 1);
         const [px, py] = [path.x[i], path.y[i]];
-        if (Math.hypot(px - x, py - y) < reach) places.cross.push({ x: px, y: py, weight: this.town(px, py) ? 1 : 0.4, side, s: gate.s, gate, stop: null });
+        if (Math.hypot(px - x, py - y) < reach) places.cross.push({ x: px, y: py, weight: Math.min(1, 0.2 + this.lively(px, py) * 2.5), side, s: gate.s, gate, stop: null });
       }
     }
     for (const stop of map.busStops) {
@@ -771,11 +800,11 @@ export class People implements Walkers {
     return best;
   }
 
-  /** 둘레에 건물이 있는 동네인지. 벌판에는 사람이 드물다. */
-  private town(x: number, y: number): boolean {
-    let found = false;
-    this.walls.within(x - 22, y - 22, x + 22, y + 22, (wall) => {
-      if (!wall.radius && wall.high > 2.5) found = true;
+  /** 길가의 한 곳이 얼마나 북적이는지 */
+  private lively(x: number, y: number): number {
+    let found: number = LIVELY.fields;
+    this.fronts.each(x, y, x, y, ({ pts, busy, reach }) => {
+      if (busy > found && distToEdge([x, y], pts) < reach) found = busy;
     });
     return found;
   }

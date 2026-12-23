@@ -33,9 +33,9 @@ describe('다른 차와 사람들 사이에서 코스 달리기', () => {
     // 막혀서 신호 한 바퀴보다 오래 서 있는 차가 없다.
     expect(still).toBeLessThan(cycle);
     expect(others).toBeLessThan(cycle);
-    // 둘레가 늘 북적인다.
+    // 둘레에 늘 차와 사람이 있다. 벌판을 지나는 코스는 사람이 조금 적다.
     expect(around[0]).toBeGreaterThan(17);
-    expect(around[1]).toBeGreaterThan(110);
+    expect(around[1]).toBeGreaterThan(70);
   });
 });
 

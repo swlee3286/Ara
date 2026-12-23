@@ -16,6 +16,8 @@ import type { Signal, Walk } from './signals';
 const STEP = 1.25;
 /** 사람 어깨의 반쪽 폭과 벽이나 기둥에서 두는 틈(m) */
 const BODY = 0.3;
+/** 벽과 기둥에서 조금 더 띄우는 거리(m). 점과 점 사이를 걷는 동안에도 스치지 않게 한다. */
+const SPARE = 0.03;
 /** 이만큼 넓게 비어 있으면 지나갈 수 있다(m). */
 const SLIM = 0.15;
 /** 이보다 높은 벽은 건물이라 돌아 들어갈 수 없다(m). 정류장 가림막이나 난간은 뒤로 돌아갈 수 있다. */
@@ -299,7 +301,7 @@ export class Walks {
       // 다른 도로 너머의 땅은 이 인도가 아니다.
       if (busy && this.onRoad(p[0], p[1])) break;
       const [a, b] = [[p[0] - tx, p[1] - ty], [p[0] + tx, p[1] + ty]] as const;
-      const hit = walls.filter((w) => Math.min(distToSegment(a, w.a, w.b), distToSegment(b, w.a, w.b), distToSegment(w.a, a, b), distToSegment(w.b, a, b)) < BODY + w.radius);
+      const hit = walls.filter((w) => Math.min(distToSegment(a, w.a, w.b), distToSegment(b, w.a, w.b), distToSegment(w.a, a, b), distToSegment(w.b, a, b)) < BODY + SPARE + w.radius);
       if (hit.some((w) => !w.radius && w.high > HOUSE)) break;
       if (hit.length) close(d - fine);
       else if (from < 0) from = d;
