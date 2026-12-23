@@ -3,13 +3,17 @@
  * 키보드만 누르는 로봇이 안내를 들으며 신호와 일시정지, 제한속도를 지켜 달리고, 도착 지점에 차를 세워 시동까지 끈다.
  */
 import { readFileSync } from 'node:fs';
+import { DoubleSide, Mesh, MeshBasicMaterial, Raycaster, Vector3 } from 'three';
 import { expect, it } from 'vitest';
 import { Starts } from '../src/car/start';
 import { Surface } from '../src/car/surface';
 import { Courses, spaced } from '../src/course/course';
 import { Guide } from '../src/course/guide';
 import { Router } from '../src/course/route';
+import { standOf } from '../src/map/goalpost';
+import { beside } from '../src/map/posts';
 import { buildShapes } from '../src/map/shapes';
+import { treeShape } from '../src/map/trees';
 import type { MapData } from '../src/map/types';
 import { planSignals } from '../src/traffic/signals';
 import { HUNDRED, hundred } from './hundred';
@@ -67,3 +71,31 @@ it('코스 100개를 모두 신호와 제한속도를 지키며 끝까지 달리
   expect(trips.flatMap((t) => t.wrong)).toEqual([]);
   expect(trips.reduce((sum, t) => sum + t.distance, 0)).toBeGreaterThan(350_000);
 }, 90_000);
+
+it('도착 표지가 가로수와 겹치지 않고, 다가가는 운전석에서 나뭇잎이나 기둥에 가리지 않는다', () => {
+  const [shape, skin] = [treeShape('street', true), new MeshBasicMaterial({ side: DoubleSide })];
+  const plants = [...shapes.plants.map.values()].flatMap(({ value }) => value.street);
+  const hidden = list.filter(({ route, goal }) => {
+    const { road, dir, s1 } = route.legs.at(-1)!;
+    const { p, way } = standOf(map, shapes.walls, shapes.plants, { road, dir, s: s1 });
+    if (shapes.walls.hit({ x: p[0], y: p[1], z: 0, heading: way, front: 0.2, back: 0.2, side: 0.8 })) return true;
+    const trees = plants
+      .filter(({ x, y }) => Math.hypot(x - goal.p[0], y - goal.p[1]) < 30)
+      .map(({ x, y, z, size, turn }) => {
+        const tree = new Mesh(shape, skin);
+        tree.position.set(x, y, z);
+        tree.rotation.z = turn;
+        tree.scale.setScalar(size);
+        tree.updateMatrixWorld();
+        return tree;
+      });
+    // 도착 지점 12m 앞 운전석에서 판의 왼쪽, 가운데, 오른쪽을 본다.
+    const eye = new Vector3(...beside(map.roads[road], dir, s1 - dir * 12, -1.95, map.laneWidth).p, 1.25);
+    const seen = [-0.6, 0, 0.6].filter((u) => {
+      const to = new Vector3(p[0] + Math.sin(way) * u, p[1] - Math.cos(way) * u, 1.65).sub(eye);
+      return !new Raycaster(eye, to.clone().normalize(), 0, to.length() - 0.1).intersectObjects(trees).length;
+    });
+    return seen.length < 2;
+  });
+  expect(hidden.map((c) => spaced(c.number))).toEqual([]);
+});

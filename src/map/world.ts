@@ -143,7 +143,7 @@ export class World {
     const text = ink();
     this.addWritings(shapes.writings, letters, { text, words: ink({ ...OVERLAY, ...onLand }) });
 
-    const { board, words, caster } = (this.goalpost = new Goalpost(shapes.roads.map, shapes.walls, letters, { board: solid, words: text, caster: back }));
+    const { board, words, caster } = (this.goalpost = new Goalpost(shapes.roads.map, shapes.walls, shapes.plants, letters, { board: solid, words: text, caster: back }));
     [board.renderOrder, words.renderOrder] = [ORDER.solid, ORDER.text];
     scene.add(board, words);
     shadow.add(caster);
