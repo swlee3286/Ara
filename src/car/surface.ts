@@ -2,7 +2,7 @@
 import type { RoadIndex } from '../map/roads';
 import type { Terrain } from '../map/terrain';
 import type { Box, Walls } from '../map/walls';
-import type { Ground, Obstacle } from './car';
+import { TYRE, WHEELBASE, type Ground, type Obstacle } from './car';
 
 /** 노면 옆에 붙은 갓길. 지하차도와 다리에서는 노면과 같은 높이이다. */
 const SHOULDER = 1.3;
@@ -16,6 +16,8 @@ export class Surface implements Ground {
     private readonly walls: Walls,
     /** 네모난 차에 닿는 다른 차나 사람 */
     private readonly crowd?: { hit(box: Box): 'car' | 'person' | null },
+    /** 바퀴만 걸리는 낮은 턱 */
+    private readonly stops?: Walls,
   ) {}
 
   height(x: number, y: number, z: number): number {
@@ -40,6 +42,13 @@ export class Surface implements Ground {
         if (this.terrain.at(x, y) > STEEP && !this.roads.at(x, y, box.z, SHOULDER)) return 'hill';
       }
     }
-    return null;
+    return this.stops?.hit(box) && this.caught(box, this.stops) ? 'curb' : null;
+  }
+
+  /** 네 바퀴 가운데 하나라도 낮은 턱에 걸리는지 */
+  private caught({ x, y, z, heading }: Box, stops: Walls): boolean {
+    const [c, s] = [Math.cos(heading), Math.sin(heading)];
+    const { track, half, reach } = TYRE;
+    return [0, WHEELBASE].some((f) => [track, -track].some((r) => stops.hit({ x: x + c * f + s * r, y: y + s * f - c * r, z, heading, front: reach, back: reach, side: half })));
   }
 }

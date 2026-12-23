@@ -3,6 +3,7 @@ import { CELL, Cells, meshCells } from './cells';
 import { along, dist, distToSegment, slice } from './geom';
 import { Grid } from './grid';
 import { LAYERS } from './layers';
+import { GATE } from './lot';
 import { sidewalkOf, widthOf } from './marks';
 import { rgb, shade, type MeshBuilder, type Rgb } from './mesh';
 import type { Plants } from './plants';
@@ -41,18 +42,17 @@ function patch(mesh: MeshBuilder, [x, y]: Pt, heading: number, along: number, ac
 }
 
 export function buildKerbs(map: MapData, roads: RoadIndex, solids: Cells<MeshBuilder>): void {
-  const service = new Grid<[Pt, Pt]>(32);
+  /** 도로로 드나드는 길과, 연석을 비우는 폭의 절반 */
+  const service = new Grid<{ a: Pt; b: Pt; half: number }>(32);
+  const pass = (a: Pt, b: Pt, half: number) => service.add({ a, b, half }, Math.min(a[0], b[0]) - half, Math.min(a[1], b[1]) - half, Math.max(a[0], b[0]) + half, Math.max(a[1], b[1]) + half);
   for (const { kind, pts } of map.lines) {
-    if (kind !== 'service') continue;
-    for (let i = 1; i < pts.length; i++) {
-      const [a, b] = [pts[i - 1], pts[i]];
-      service.add([a, b], Math.min(a[0], b[0]) - 4, Math.min(a[1], b[1]) - 4, Math.max(a[0], b[0]) + 4, Math.max(a[1], b[1]) + 4);
-    }
+    if (kind === 'service') for (let i = 1; i < pts.length; i++) pass(pts[i - 1], pts[i], 3.6);
   }
+  pass(...GATE, 4.2);
   const open = (p: Pt): boolean => {
     let hit = false;
-    service.each(p[0], p[1], p[0], p[1], ([a, b]) => {
-      if (distToSegment(p, a, b) < 3.6) hit = true;
+    service.each(p[0], p[1], p[0], p[1], ({ a, b, half }) => {
+      if (distToSegment(p, a, b) < half) hit = true;
     });
     return hit || roads.clearance(p[0], p[1], 0.5) < 0.05;
   };

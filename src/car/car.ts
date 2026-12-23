@@ -17,8 +17,8 @@ export interface Pedals {
   right: boolean;
 }
 
-/** wall: 건물, 난간, 나무 같은 것, hill: 산비탈, edge: 지도 끝, car: 다른 차, person: 걷는 사람 */
-export type Obstacle = 'wall' | 'hill' | 'edge' | 'car' | 'person';
+/** wall: 건물, 난간, 나무 같은 것, hill: 산비탈, edge: 지도 끝, car: 다른 차, person: 걷는 사람, curb: 바퀴만 걸리는 고임목과 낮은 턱 */
+export type Obstacle = 'wall' | 'hill' | 'edge' | 'car' | 'person' | 'curb';
 
 /** 차가 달리는 땅 */
 export interface Ground {
@@ -48,6 +48,8 @@ const STEP = 1 / 120;
 export const WHEELBASE = 2.7;
 /** 뒷바퀴 축에서 앞 범퍼와 뒤 범퍼까지, 그리고 반쪽 폭 */
 export const BODY = { front: 3.6, back: 1, side: 0.92 };
+/** 가운데 선에서 바퀴 가운데까지, 바퀴의 반쪽 폭, 턱에 닿을 때 축에서 턱까지의 거리 */
+export const TYRE = { track: 0.78, half: 0.1, reach: 0.24 };
 
 /** 앞바퀴가 가장 많이 꺾이는 각도 */
 const LOCK = 0.61;

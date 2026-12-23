@@ -24,7 +24,7 @@ const SIDE = { gap: 1, seconds: 0.5, off: 0.6, speed: 1.5, settle: 25, calm: 3 }
  */
 const WALK = { past: 1.7, near: 5, react: 1, brake: 4.5, spare: 0.5, speed: 0.6 };
 
-const HIT: Record<Exclude<Obstacle, 'edge'>, string> = {
+const HIT: Record<Exclude<Obstacle, 'edge' | 'curb'>, string> = {
   car: '다른 차와 부딪혔어요.',
   person: '사람과 부딪혔어요.',
   wall: '시설물이나 건물에 부딪혔어요.',
@@ -72,7 +72,7 @@ export class Space implements Rule {
   }
 
   private crash({ bump, seconds }: Moment, mark: Mark): void {
-    if (!bump || bump.what === 'edge') return;
+    if (!bump || bump.what === 'edge' || bump.what === 'curb') return;
     const again = seconds - this.hit < SAME;
     this.hit = seconds;
     if (!again) mark('crash', HIT[bump.what]);

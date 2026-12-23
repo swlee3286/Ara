@@ -6,6 +6,7 @@ import { buildKerbs, buildStains } from './details';
 import { buildGround, buildShadows, type Ground } from './ground';
 import { LAYERS, layerIndex } from './layers';
 import { blend, rgb, type MeshBuilder } from './mesh';
+import { buildLot, buildMart } from './parking';
 import { noPlants, placePlants, type Plants } from './plants';
 import { buildPosts } from './poles';
 import { placeSignals, type Head, type WalkHead } from './posts';
@@ -26,6 +27,8 @@ export interface Shapes {
   roads: RoadIndex;
   terrain: Terrain;
   walls: Walls;
+  /** 바퀴만 걸리는 낮은 턱 */
+  stops: Walls;
   ground: Ground;
   /** 건물이 땅에 드리운 그늘. 그림자 지도가 닿지 않는 먼 곳에 쓴다. */
   shadows: Cells<MeshBuilder>;
@@ -60,7 +63,7 @@ export function buildShapes(map: MapData): Shapes {
     ...buildWorks(map, roads, cells, walls),
   ];
   // 지도에 이름이 있는 가게가 자리를 잡은 뒤에 남은 칸을 채운다.
-  writings.push(...arcade.open(cells, boards));
+  writings.push(...arcade.open(cells, boards), ...buildMart(map, cells, boards));
   for (const { board, p, right, size, width, text } of writings) {
     if (!board) continue;
     const half = Math.min(width, roughWidth(text, size)) / 2 + size * 0.25;
@@ -76,6 +79,8 @@ export function buildShapes(map: MapData): Shapes {
   writings.push(...buildPosts(lights, placeRoadSigns(map, lights.masts, spots), boards, walls));
   const plants = new Cells<Plants>(noPlants);
   placePlants(map, roads, terrain, plants, walls, spots);
+  const stops = new Walls();
+  writings.push(...buildLot(small, plants, walls, stops));
   buildKerbs(map, roads, small);
   const ground = buildGround(map, beds);
   writings.push(...ground.writings);
@@ -83,6 +88,7 @@ export function buildShapes(map: MapData): Shapes {
     roads,
     terrain,
     walls,
+    stops,
     ground,
     shadows: buildShadows(map),
     openings,

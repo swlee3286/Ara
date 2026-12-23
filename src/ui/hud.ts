@@ -184,7 +184,10 @@ export class Hud {
 
   bump({ what, speed }: Bump, gear: Car['gear']): void {
     const back = gear === 'R' ? '기어를 D로 바꿔 앞으로 나오세요.' : '브레이크를 밟고 2번(R)으로 뒤로 물러나세요.';
-    if (what === 'edge') this.say(`여기서 지도가 끝나요. ${back}`, 4);
+    if (what === 'curb') {
+      // 턱에 바퀴를 댄 채로 서 있으면 줄곧 조금씩 닿는다.
+      if (speed > 0.3) this.say(gear === 'R' ? '뒷바퀴가 턱에 닿았어요. 다 들어온 거예요.' : '바퀴가 턱에 닿았어요. 기어를 바꿔 물러나세요.', 3);
+    } else if (what === 'edge') this.say(`여기서 지도가 끝나요. ${back}`, 4);
     else if (what === 'hill') this.say(`산이라 더 갈 수 없어요. ${back}`, 4);
     else if (what === 'person') this.say(`사람이 있어서 차가 멈췄어요! 지나갈 때까지 기다려 주세요.`, 4);
     else if (what === 'car') this.say(`${speed > 2 ? '쿵! 다른 차에 부딪혔어요.' : '다른 차에 닿았어요.'} ${gear === 'R' ? '기어를 D로 바꿔 떨어지세요.' : '먼저 보내거나 뒤로(R) 물러나세요.'}`, 4);

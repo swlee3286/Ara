@@ -8,6 +8,7 @@ import { along, grow, slice } from './geom';
 import { SUN } from './light';
 import { sidewalkOf, widthOf } from './marks';
 import { MeshBuilder, rgb, type Rgb } from './mesh';
+import { paintLot } from './parking';
 import { ASPHALT, paintGaps, paintMarks, paintRed } from './roadmarks';
 import { exits } from './roads';
 import type { StreamBed } from './streams';
@@ -136,6 +137,7 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
   settle(900);
   casing(() => 0.28, () => 0.28, { color: KERB });
   settle(320);
+  paintLot(mesh, () => settle(320));
   const surface: StripStyle = { color: ASPHALT, layer: 'asphalt' };
   for (const { polygon } of crossings) {
     mesh.polygon(polygon, [], 0, { color: ASPHALT, layer: 'asphalt', tile: LAYERS.asphalt[0] });

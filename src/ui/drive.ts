@@ -141,7 +141,7 @@ export class Drive {
     this.crowd = new Crowd(shapes);
     this.around = aroundOf(this.crowd, shapes.walls);
     this.ways = new Ways(shapes.roads, shapes.signals);
-    this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls, this.crowd));
+    this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls, this.crowd, shapes.stops));
     this.router = new Router(shapes.roads.map);
     this.guide = new Guide(this.router, shapes.roads, (text) => this.tell(text), on.arrive);
     this.plan = planOf(this.guide);
@@ -427,7 +427,7 @@ export class Drive {
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
     const half = Math.atan(Math.tan((outer.fov * degrees) / 2) * outer.aspect);
-    this.world.populate(this.crowd.cars.list, this.crowd.people.list, { x: outer.position.x, y: outer.position.y, heading: car.heading, gaze: car.heading + yaw, half }, this.time);
+    this.world.populate(this.crowd.vehicles, this.crowd.people.list, { x: outer.position.x, y: outer.position.y, heading: car.heading, gaze: car.heading + yaw, half }, this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
     this.board.draw(!this.quality.now.plain, () => {
       renderer.clear();

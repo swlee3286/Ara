@@ -138,6 +138,8 @@ export class Vehicle {
   back = 0;
   /** 서 있는 운전자의 차 옆을 좁은 틈으로 지나갈 남은 시간(초) */
   slim = 0;
+  /** 주차장에 시동을 끄고 세워 둔 차인지 */
+  parked = false;
   /** 오래 기다려서 다른 차가 먼저 보내 주어야 하는지 */
   asks = false;
   private readonly p: Pt3 = [0, 0, 0];
@@ -362,7 +364,7 @@ export class Cars {
 
   /** 네모난 차와 겹치는 차 */
   hit(box: Box): Vehicle | null {
-    return this.list.find((car) => Math.abs(car.x - box.x) < 16 && Math.abs(car.y - box.y) < 16 && Math.abs(car.z - box.z) < 2.5 && overlap(car.box, box)) ?? null;
+    return touching(this.list, box);
   }
 
   /** 어느 조각에 어느 차가 있는지 적는다. */
@@ -1261,3 +1263,7 @@ export function between(a: Box, b: Box): number {
 
 /** 두 네모가 겹치거나 margin보다 가까운지 */
 export const overlap = (a: Box, b: Box, margin = 0): boolean => between(a, b) < margin;
+
+/** 네모에 닿는 차 한 대 */
+export const touching = (cars: readonly Vehicle[], box: Box): Vehicle | null =>
+  cars.find((car) => Math.abs(car.x - box.x) < 16 && Math.abs(car.y - box.y) < 16 && Math.abs(car.z - box.z) < 2.5 && overlap(car.box, box)) ?? null;

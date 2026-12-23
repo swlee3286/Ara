@@ -12,7 +12,7 @@ import { sunShadeSkin, underShadeSkin } from './shade';
 import { seenFrom, SIDES, type Side, type View } from './view';
 
 /** 한 번에 그릴 수 있는 가장 많은 수 */
-const ROOM = 48;
+const ROOM = 96;
 /** 고운 모양과 보통 모양으로 그리는 거리(m). 보통 모양은 아무리 덜어 내도 near까지는 쓴다. */
 const REACH = { fine: 46, rough: 80, near: 20 };
 /** 거울은 작으므로 이만큼 멀리 있는 것처럼 그린다. */
@@ -118,12 +118,12 @@ export class Fleet {
 }
 
 /** 켜진 등과 번호판의 번호 */
-function stateOf({ make, plate, speed, accel, signal, back }: Vehicle, time: number): number {
+function stateOf({ make, plate, speed, accel, signal, back, parked }: Vehicle, time: number): number {
   const lit = signal && Math.floor(time / BLINK + (plate % 10) / 5) % 2 === 0;
   const hired = make === 'taxi' || make === 'bus';
   const extra = make === 'taxi' || (make === 'truck' && plate % 5 < 2);
   return (
-    (accel < -BRAKING || (speed < 0.1 && back <= 0) ? LAMPS.brake : 0) +
+    (accel < -BRAKING || (speed < 0.1 && back <= 0 && !parked) ? LAMPS.brake : 0) +
     (lit && signal === 'left' ? LAMPS.left : 0) +
     (lit && signal === 'right' ? LAMPS.right : 0) +
     (back > 0 ? LAMPS.reverse : 0) +
