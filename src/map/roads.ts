@@ -77,13 +77,13 @@ export class RoadIndex {
     return found;
   }
 
-  /** 점이 올라가 있는 도로. 위아래로 겹친 곳에서는 높이가 가까운 쪽을 고른다. */
-  at(x: number, y: number, z: number, margin = 0): RoadSpot | null {
+  /** 점이 올라가 있는 도로. 위아래로 겹친 곳에서는 높이가 가까운 쪽을 고른다. only를 주면 그 도로에서만 찾는다. */
+  at(x: number, y: number, z: number, margin = 0, only = -1): RoadSpot | null {
     let best: RoadSpot | null = null;
     let score = Infinity;
     this.grid.each(x - margin, y - margin, x + margin, y + margin, (piece) => {
       const { a, b, length, half, road, s } = piece;
-      if (length === 0) return;
+      if (length === 0 || (only >= 0 && road.id !== only)) return;
       const ux = (b[0] - a[0]) / length;
       const uy = (b[1] - a[1]) / length;
       const t = Math.min(length, Math.max(0, (x - a[0]) * ux + (y - a[1]) * uy));

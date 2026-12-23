@@ -174,6 +174,21 @@ describe('코스 안내', () => {
     }
   };
 
+  it('다른 도로와 겹친 자리에서 출발해도 처음부터 코스를 안내한다', () => {
+    const guide = new Guide(router, index, () => {});
+    let tried = 0;
+    for (let i = 0; i < starts.count; i++) {
+      const start = starts.at(i)!;
+      if (guide.locate(start)?.road === start.road) continue;
+      const course = courses.make(start, { chance: random(i) });
+      if (course?.start.id !== i) continue;
+      guide.follow(course.goal, course.route, start);
+      expect(guide.route!.legs.map((l) => l.road), label(course)).toEqual(course.route.legs.map((l) => l.road));
+      tried++;
+    }
+    expect(tried).toBeGreaterThan(0);
+  });
+
   it('돌아야 할 곳을 지나치면 코스로 돌아가는 길을 안내하고, 따라가면 같은 도착 지점에 닿는다', () => {
     let tried = 0;
     let skipped = 0;

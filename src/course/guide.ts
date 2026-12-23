@@ -138,7 +138,7 @@ export class Guide {
 
   /** 시험 코스를 따라간다. from은 아직 달리지 않은 첫 토막. 지금 자리에서 갈 길이 없으면 달리는 동안 계속 찾는다. */
   follow(goal: Goal, course: Route, car: Where, from = 0): void {
-    const here = this.locate(car, 60);
+    const here = this.on(course.legs[from], car) ?? this.locate(car, 60);
     const found = here && this.router.rejoin(here, course.legs.slice(from), goal, goal.name);
     this.stop();
     this.goal = goal;
@@ -207,6 +207,13 @@ export class Guide {
     return found && this.router.spotAt(found.road, found.s, [x, y], heading);
   }
 
+  /** 차가 이 토막을 달리고 있으면 도로 위의 자리. 다른 도로와 겹친 곳에서 옆 도로에 더 가까워도 알아본다. */
+  private on({ road, dir }: Leg, { x, y, z, heading }: Where): Spot | null {
+    const found = this.roads.at(x, y, z, 0.8, road);
+    const spot = found && this.router.spotAt(found.road, found.s, [x, y], heading);
+    return spot?.dir === dir ? spot : null;
+  }
+
   /** 1초에 몇 번씩 부른다. dt는 지난번부터 흐른 시간(초) */
   update(car: Where, dt: number): void {
     const here = this.locate(car);
@@ -218,7 +225,7 @@ export class Guide {
     this.quiet += dt;
     if (here && !junction) this.watchLimit(this.router.map.roads[here.road], here.s);
     let text = '';
-    if (this.route) this.track(p, here, junction?.id ?? -1, gone);
+    if (this.route) this.track(car, here, junction?.id ?? -1, gone);
     if (this.route && !this.arrived) {
       this.retry -= dt;
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
@@ -260,35 +267,44 @@ export class Guide {
   }
 
   /** 차가 길의 어디쯤에 있는지 센다. */
-  private track(p: Pt, here: Spot | null, junction: number, gone: number): void {
+  private track(car: Where, here: Spot | null, junction: number, gone: number): void {
     const { legs, path } = this.route!;
+    const { turn, to } = legs[this.at];
     // 교차로 안에서는 가로지르는 도로 위에 있는 것처럼 보일 수 있어 바로 다음 토막까지만 살핀다.
     const ahead = Math.min(legs.length, this.at + (junction >= 0 ? 2 : 9));
     for (let i = this.at; here && i < ahead; i++) {
-      const { road, dir, from, to, s0, s1 } = legs[i];
+      const { road, dir, from } = legs[i];
       if (this.onCourse && i > this.at + 1 && from > this.progress + SKIP) break;
-      if (road !== here.road || dir !== here.dir) continue;
-      const t = Math.abs(s1 - s0) < 0.1 ? 1 : (here.s - s0) / (s1 - s0);
-      this.at = i;
-      // 아직 교차로 안이면 도로가 시작하는 곳까지 남은 만큼 뺀다.
-      this.progress = Math.max(legs[i - 1]?.to ?? 0, from + (to - from) * Math.min(1, t));
-      this.miss = 0;
-      return;
+      if (road === here.road && dir === here.dir) return this.reached(i, here);
     }
-    const { turn, to } = legs[this.at];
+    for (const i of [this.at, this.at + 1]) {
+      const spot = legs[i] && this.on(legs[i], car);
+      if (spot) return this.reached(i, spot);
+    }
     // 넓거나 비스듬한 교차로에서는 도는 동안 다른 도로 위에 있는 것처럼 보일 수 있다.
-    const bend = turn && nearest(slice(path, to, legs[this.at + 1].from), p);
+    const bend = turn && nearest(slice(path, to, legs[this.at + 1].from), [car.x, car.y]);
     if (bend && bend.d < TURNING) {
       this.progress = Math.max(this.progress, to + bend.s);
       this.miss = 0;
-      return;
-    }
-    if (junction >= 0 && (turn?.junction === junction || legs[this.at - 1]?.turn?.junction === junction)) {
-      if (turn?.junction === junction) this.progress = to;
+    } else if (junction >= 0 && turn?.junction === junction) {
+      this.progress = to;
       this.miss = 0;
-      return;
+    } else if (junction >= 0 && legs[this.at - 1]?.turn?.junction === junction) {
+      this.miss = 0;
+    } else {
+      this.miss += gone;
     }
-    this.miss += gone;
+  }
+
+  /** i번째 토막의 도로 위에 있다. */
+  private reached(i: number, { s }: Spot): void {
+    const { legs } = this.route!;
+    const { from, to, s0, s1 } = legs[i];
+    const t = Math.abs(s1 - s0) < 0.1 ? 1 : (s - s0) / (s1 - s0);
+    this.at = i;
+    // 아직 교차로 안이면 도로가 시작하는 곳까지 남은 만큼 뺀다.
+    this.progress = Math.max(legs[i - 1]?.to ?? 0, from + (to - from) * Math.min(1, t));
+    this.miss = 0;
   }
 
   /** 지금 말해야 할 것이 있으면 그 문장 */
