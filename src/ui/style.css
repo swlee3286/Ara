@@ -513,6 +513,18 @@ kbd + kbd {
   cursor: pointer;
 }
 
+/* 밑에 깔린 지도의 글자가 비치지 않게 한다. */
+#picker {
+  --panel: #1b222b;
+}
+
+#picker:not([hidden]) ~ #credit {
+  color: #38434e;
+  text-shadow:
+    0 0 3px #fff,
+    0 0 3px #fff;
+}
+
 #picker header {
   position: absolute;
   top: 14px;
@@ -622,19 +634,32 @@ kbd + kbd {
 }
 
 .marker {
+  --color: #e0245e;
   position: absolute;
-  top: -13px;
-  left: -15px;
-  width: 30px;
-  height: 26px;
-  background: #e0245e;
-  clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
-  filter: none;
+  top: -17px;
+  left: -20px;
+  width: 40px;
+  height: 34px;
   pointer-events: none;
 }
 
 .marker.here {
-  background: #1c5fae;
+  --color: #1c5fae;
+}
+
+/* 흰 화살표 위에 조금 작은 화살표를 얹어 테두리처럼 보이게 한다. */
+.marker::before,
+.marker::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: #fff;
+  clip-path: polygon(0 0, 100% 50%, 0 100%, 24% 50%);
+}
+
+.marker::after {
+  inset: 5px 7px 5px 4px;
+  background: var(--color);
 }
 
 /* 목적지 */
