@@ -8,6 +8,7 @@ import type { MapData, Pt } from './map/types';
 import { buildShapes } from './map/shapes';
 import { find } from './ui/dom';
 import { Drive } from './ui/drive';
+import { lost, notice, resume, troubled } from './ui/lost';
 import { Menu } from './ui/menu';
 import { Picker, type Trip } from './ui/picker';
 
@@ -65,18 +66,30 @@ async function main(): Promise<void> {
   let started = false;
   let drive: Drive;
   try {
-    drive = new Drive(find('#view'), buildShapes(map), { pause: () => escape(), goal: () => seek(), arrive: () => saveGoal(null) });
+    drive = new Drive(find('#view'), buildShapes(map), {
+      pause: () => escape(),
+      goal: () => seek(),
+      arrive: () => saveGoal(null),
+      lost() {
+        const { x, y, z, heading } = drive.car;
+        return lost(started ? { x, y, z, heading } : null, `${drive.device} · 켜고 ${Math.round(performance.now() / 1000)}초 뒤`);
+      },
+    });
   } catch (error) {
     console.error(error);
-    loading.textContent =
-      '3D 화면을 열 수 없어요. 크롬이나 엣지 최신 버전에서, 브라우저 설정의 "시스템"에 있는 "그래픽 가속 사용"을 켜고 다시 열어 주세요.';
+    notice(
+      '3D 화면을 열 수 없어요',
+      troubled()
+        ? '브라우저가 3D 그림을 잠시 막았어요. 브라우저 창을 모두 닫았다가 다시 열어 주세요.'
+        : '크롬이나 엣지 최신 버전에서, 브라우저 설정의 "시스템"에 있는 "그래픽 가속 사용"을 켜고 다시 열어 주세요.',
+    );
     return;
   }
 
   const place = (s: Start): string => map.roads[s.road].name || '이름 없는 길';
-  const openMenu = () => {
+  const openMenu = (note = '') => {
     mode = 'menu';
-    menu.show(started ? 'pause' : 'start', start ? place(start) : '', drive.guide.goal?.name ?? '');
+    menu.show(started ? 'pause' : 'start', start ? place(start) : '', drive.guide.goal?.name ?? '', note);
   };
   const run = () => {
     mode = 'drive';
@@ -101,7 +114,7 @@ async function main(): Promise<void> {
     return route && { goal, route, off: dist(p, goal.p) };
   };
   /** 목적지를 고르다가 그만두면 돌아갈 곳 */
-  let back = openMenu;
+  let back: () => void = openMenu;
   const seek = () => {
     back = mode === 'drive' ? run : openMenu;
     if (mode === 'drive') drive.pause();
@@ -179,11 +192,13 @@ async function main(): Promise<void> {
 
   loading.hidden = true;
   if (start) {
-    drive.place(start);
+    const pose = resume();
+    started = pose !== null;
+    drive.place(pose ?? start);
     const saved = loadGoal();
     const trip = saved && plan(saved.p, saved.name);
     if (trip) drive.head(trip.goal);
-    openMenu();
+    openMenu(started ? '3D 그림이 끊겨서 다시 열었어요. 달리던 자리에서 이어집니다.' : '');
   } else {
     mode = 'pick';
     picker.open(null, null, false);

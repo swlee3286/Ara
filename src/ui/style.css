@@ -116,6 +116,25 @@ kbd + kbd {
   text-align: center;
 }
 
+.notice {
+  display: grid;
+  gap: 14px;
+  justify-items: center;
+  max-width: 560px;
+}
+
+.notice p {
+  font-size: 17px;
+  font-weight: 400;
+  line-height: 1.6;
+}
+
+.notice small {
+  color: var(--muted);
+  font-size: 13px;
+  font-weight: 400;
+}
+
 #credit {
   position: fixed;
   left: 8px;

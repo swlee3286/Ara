@@ -74,6 +74,13 @@ export class Quality {
     this.move(fit < 0 ? LEVELS.length - 1 : fit);
   }
 
+  /** 그림이 자꾸 끊기는 컴퓨터에서는 한 단계 낮춘 데서 다시 시작한다. */
+  ease(): void {
+    const level = Math.min(LEVELS.length - 1, LEVELS.indexOf(this.now) + 1);
+    this.chosen = 'auto';
+    this.move(level);
+  }
+
   /** 화면 한 장에 걸린 시간을 알려 준다. 단계가 바뀌면 true */
   measure(ms: number): boolean {
     // 다른 창을 보고 온 것처럼 아주 긴 쉼은 세지 않는다.

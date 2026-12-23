@@ -56,8 +56,8 @@ export class Menu {
     return !this.root.hidden;
   }
 
-  /** goal은 정해 둔 목적지 이름. 없으면 빈 글자 */
-  show(kind: 'start' | 'pause', place: string, goal: string): void {
+  /** goal은 정해 둔 목적지 이름, note는 먼저 알릴 말. 없으면 빈 글자 */
+  show(kind: 'start' | 'pause', place: string, goal: string, note = ''): void {
     const { drive, restart, rescue, pick, quit } = this.actions;
     const first = button(kind === 'start' ? '운전 시작' : '계속하기', drive, 'main');
     const navi = [button(goal ? '목적지 바꾸기' : '네비게이션 목적지 고르기', this.actions.goal), goal && button('안내 그만하기', quit)];
@@ -72,6 +72,7 @@ export class Menu {
         el('h1', {}, kind === 'start' ? '우리 동네 도로주행' : '잠시 멈춤'),
         kind === 'start' && el('p', { className: 'place' }, '출발 지점: ', el('b', {}, place)),
         goal !== '' && el('p', { className: 'place' }, '목적지: ', el('b', {}, goal)),
+        note !== '' && el('p', { className: 'note' }, note),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
         el('div', { className: 'buttons' }, ...list.filter((b) => b !== '')),
         this.pictures(),

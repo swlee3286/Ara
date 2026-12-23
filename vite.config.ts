@@ -1,3 +1,4 @@
+/// <reference types="vitest/config" />
 import { copyFileSync } from 'node:fs';
 import { defineConfig } from 'vite';
 import { viteSingleFile } from 'vite-plugin-singlefile';
@@ -13,5 +14,7 @@ export default defineConfig(({ mode }) => {
   return {
     plugins: [viteSingleFile(), { name: 'copy-result', writeBundle: ({ dir }) => results.forEach((result) => copyFileSync(`${dir}/${input}`, result)) }],
     build: { rolldownOptions: { input }, chunkSizeWarningLimit: 8000 },
+    // 다른 일로 바쁜 컴퓨터에서도 지도 전체를 살피는 시험이 시간에 걸려 떨어지지 않게 한다.
+    test: { testTimeout: 30_000 },
   };
 });

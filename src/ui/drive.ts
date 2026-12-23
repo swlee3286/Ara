@@ -28,11 +28,16 @@ const BLINK = 0.36;
 /** 1초에 120번, 144번 바뀌는 화면에서는 한 번씩 걸러 그린다. 이보다 빨리 다시 그리지 않는다(1000분의 1초). */
 const SOON = 9;
 
-/** 그래픽 장치를 쓰지 않고 셈으로만 그리는 브라우저인지. 그러면 아주 느리다. */
-function unaided(gl: WebGLRenderingContext | WebGL2RenderingContext): boolean {
+/** 그래픽 장치의 이름. 예: ANGLE (NVIDIA, NVIDIA GeForce RTX 3060 (0x00002504) Direct3D11 vs_5_0 ps_5_0, D3D11) */
+function deviceOf(gl: WebGLRenderingContext | WebGL2RenderingContext): string {
   const info = gl.getExtension('WEBGL_debug_renderer_info');
-  return /swiftshader|llvmpipe|basic render/i.test(String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER)));
+  return String(gl.getParameter(info ? info.UNMASKED_RENDERER_WEBGL : gl.RENDERER));
 }
+
+/** 그래픽 장치를 쓰지 않고 셈으로만 그리는 브라우저인지. 그러면 아주 느리다. */
+const UNAIDED = /swiftshader|llvmpipe|basic render/i;
+/** 이름에서 사람이 알아볼 부분만 남긴다. */
+const shortName = (device: string): string => device.replace(/^ANGLE \([^,]*, ?/, '').replace(/ \(0x.*| Direct3D.*|, .*$/, '');
 
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
@@ -43,6 +48,8 @@ export class Drive {
   readonly router: Router;
   readonly guide: Guide;
   readonly voice = new Voice();
+  /** 그래픽 장치의 이름 */
+  readonly device: string;
   private readonly renderer: WebGLRenderer;
   private readonly world: World;
   private readonly roads: RoadIndex;
@@ -81,6 +88,8 @@ export class Drive {
       goal: () => void;
       /** 목적지에 닿았을 때 */
       arrive: () => void;
+      /** 그래픽 장치에 탈이 나서 그림이 끊겼을 때. 자꾸 끊기면 true */
+      lost: () => boolean;
     },
   ) {
     const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
@@ -88,6 +97,7 @@ export class Drive {
     const flat = context?.getExtension('WEBGL_provoking_vertex') as { provokingVertexWEBGL(mode: number): void; FIRST_VERTEX_CONVENTION_WEBGL: number } | null | undefined;
     flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
     this.renderer = new WebGLRenderer({ canvas, context });
+    this.device = deviceOf(this.renderer.getContext());
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);
     const sharp = Math.min(8, this.renderer.capabilities.getMaxAnisotropy());
@@ -103,8 +113,11 @@ export class Drive {
     this.keys = new Keys((press) => (press.do === 'pause' ? on.pause() : press.do === 'goal' ? on.goal() : this.press(press)));
     this.resize();
     window.addEventListener('resize', () => this.resize());
-    // 절전에서 깨어날 때처럼 그래픽 장치가 처음으로 돌아가면, 올려 둔 것이 사라지므로 다시 연다.
-    canvas.addEventListener('webglcontextrestored', () => location.reload());
+    // 그래픽 장치에 탈이 나거나 절전에서 깨어나면 올려 둔 것이 모두 사라진다. 되살아나더라도 처음부터 다시 열어야 한다.
+    canvas.addEventListener('webglcontextlost', () => {
+      this.pause();
+      if (on.lost()) this.quality.ease();
+    });
     this.world.warm(this.outer);
     requestAnimationFrame(this.frame);
   }
@@ -144,7 +157,7 @@ export class Drive {
 
   /** 얼마나 부드럽게 그리고 있었는지 */
   get report(): string {
-    return this.pace ? `1초에 ${Math.round(1000 / this.pace)}장 · 그림 단계 ${this.quality.step}` : '';
+    return this.pace ? `1초에 ${Math.round(1000 / this.pace)}장 · 그림 단계 ${this.quality.step} · ${shortName(this.device)}` : '';
   }
 
   /** 이 컴퓨터가 한 장 그리는 데 걸리는 시간을 재어 알맞은 단계에서 시작한다. */
@@ -171,7 +184,7 @@ export class Drive {
     if (this.greeted) return;
     this.greeted = true;
     if (!this.guide.goal) this.hud.caption('N을 누르면 네비게이션 목적지를 고를 수 있어요.');
-    if (unaided(this.renderer.getContext())) {
+    if (UNAIDED.test(this.device)) {
       this.hud.say('그래픽 가속이 꺼져 있어 느려요. 브라우저 설정의 "시스템"에서 "그래픽 가속 사용"을 켜고 다시 열어 주세요.', 9);
     }
   }
