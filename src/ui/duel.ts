@@ -310,7 +310,7 @@ export class DuelScreen {
       counts.set(name, (counts.get(name) ?? 0) + 1);
     }
     const wrong = [...counts].map(([name, count]) => (count > 1 ? `${name} ${count}번` : name)).join(', ');
-    return el('li', {}, el('i', {}, String(place)), el('b', {}, turn.name), el('em', {}, resultOf(turn)), el('small', {}, `걸린 시간 ${clock(turn.seconds)}`), el('span', {}, wrong || '틀린 것이 없어요!'));
+    return el('li', {}, el('i', {}, String(place)), el('b', {}, turn.name), el('em', {}, resultOf(turn)), el('small', {}, `걸린 시간 ${clock(Math.round(turn.seconds))}`), el('span', {}, wrong || '틀린 것이 없어요!'));
   }
 
   private draw(kind: string, ...parts: (HTMLElement | false | null)[]): void {
