@@ -13,6 +13,7 @@ import { makeReview } from './review';
 import { LANE_WIDTH } from './rules';
 import { readScenery, schoolZones } from './scenery';
 import { buildShapes, roundBends, spreadDualRoads } from './shape';
+import { tightSpots } from './tight';
 import { readWays } from './ways';
 
 const cm = (v: number): number => Math.round(v * 100) / 100 + 0;
@@ -169,6 +170,7 @@ export function convert(xml: string, overrides: Overrides, extras: Extras = NO_E
     turns: shapes.turns.map((t) => ({ ...t, ctrl: t.ctrl.map(cm) as typeof t.ctrl })),
     stopLines: shapes.stopLines.map((l) => ({ ...l, s: cm(l.s) })),
     crosswalks: shapes.crosswalks.map((c) => ({ ...c, s: cm(c.s) })),
+    tight: { lanes: [], turns: [] },
     busStops: scenery.busStops.map((b) => ({ ...b, p: b.p.map(cm) as Pt })),
     buildings: scenery.buildings.map(tidy),
     areas: scenery.areas.map((a) => ({
@@ -186,6 +188,7 @@ export function convert(xml: string, overrides: Overrides, extras: Extras = NO_E
   map.areas.push(...schools.areas.map((a) => ({ ...a, pts: roundPts(a.pts, dm) })));
   map.buildings.push(...fillTowns(map, extras.동네).map(tidy));
   markCourse(map);
+  map.tight = tightSpots(map);
   return { map, review: makeReview({ osm, position, graph, junctions, scenery, overpasses, roadId, map }) };
 }
 

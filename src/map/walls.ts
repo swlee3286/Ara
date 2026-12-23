@@ -1,4 +1,5 @@
 /** 차가 뚫고 지나갈 수 없는 것: 건물 벽, 난간, 지하차도 벽, 가로등과 나무 */
+import { intersect } from './geom';
 import { Grid } from './grid';
 import type { Pt } from './types';
 
@@ -27,6 +28,8 @@ export interface Box {
 /** 차 바닥과 지붕 높이 */
 const FLOOR = 0.25;
 const ROOF = 1.4;
+/** 벽에 가리는지 볼 때 한 번에 살피는 길이 */
+const SIGHT = 12;
 
 export class Walls {
   readonly list: Wall[] = [];
@@ -44,6 +47,19 @@ export class Walls {
     const { a, b, radius: r } = wall;
     this.list.push(wall);
     this.grid.add(wall, Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r);
+  }
+
+  /** 두 점 사이를 건물 벽처럼 높은 것이 가리는지 */
+  between(a: Pt, b: Pt, high = 2.4): boolean {
+    const steps = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / SIGHT));
+    let found = false;
+    for (let i = 0; i < steps && !found; i++) {
+      const [p, q] = [i / steps, (i + 1) / steps].map((t): Pt => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t]);
+      this.grid.each(Math.min(p[0], q[0]), Math.min(p[1], q[1]), Math.max(p[0], q[0]), Math.max(p[1], q[1]), (wall) => {
+        if (!found && !wall.radius && wall.high >= high && intersect(p, q, wall.a, wall.b)) found = true;
+      });
+    }
+    return found;
   }
 
   /** 네모난 차와 겹치는 벽 하나 */

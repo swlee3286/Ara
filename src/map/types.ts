@@ -213,6 +213,8 @@ export interface MapData {
   turns: Turn[];
   stopLines: StopLine[];
   crosswalks: Crosswalk[];
+  /** 다른 길과 너무 붙어 있어 다른 차가 다니지 않는 차로와 회전 */
+  tight: { lanes: number[]; turns: number[] };
   busStops: BusStop[];
   buildings: Building[];
   areas: Area[];
