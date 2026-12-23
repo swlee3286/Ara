@@ -149,11 +149,12 @@ export class Car {
     return null;
   }
 
-  shift(gear: Gear): Refusal | null {
+  /** 기어를 바꾼다. 화면이 느리면 방금 밟은 브레이크가 아직 차에 전해지지 않았을 수 있어, 지금 밟고 있는지(braking)를 함께 받는다. */
+  shift(gear: Gear, braking = false): Refusal | null {
     if (gear === this.gear) return null;
     // 시동이 꺼져 있어도 P와 N에는 넣을 수 있다. 그래야 D에 둔 채 끈 시동을 다시 걸 수 있다.
     if (!this.engine && gear !== 'P' && gear !== 'N') return 'engine';
-    if (this.brake < 0.1) return 'brake';
+    if (!braking && this.brake < 0.1) return 'brake';
     const wrongWay = gear === 'P' ? Math.abs(this.speed) > 0.3 : gear === 'R' ? this.speed > 0.6 : gear === 'D' && this.speed < -0.6;
     if (wrongWay) return 'moving';
     this.gear = gear;

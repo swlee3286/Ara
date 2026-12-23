@@ -54,6 +54,15 @@ describe('차', () => {
     expect(kmh(car)).toBeLessThan(7);
   });
 
+  it('브레이크를 밟자마자 기어를 눌러도 들어간다', () => {
+    const car = new Car(FLAT);
+    // 시동을 걸지 않았으면 브레이크를 밟고 있어도 안 된다.
+    expect(car.shift('D', true)).toBe('engine');
+    car.toggleEngine();
+    expect(car.shift('D', true)).toBeNull();
+    expect(car.gear).toBe('D');
+  });
+
   it('가속 페달을 계속 밟아도 급출발(3.5m/s²)이 되지 않고 시속 50km까지 5~9초 걸린다', () => {
     const car = ready();
     const { time, most } = until(car, GAS, () => kmh(car) >= 50);

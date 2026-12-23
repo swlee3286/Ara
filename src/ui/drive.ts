@@ -383,7 +383,7 @@ export class Drive {
         return;
       case 'engine':
       case 'shift': {
-        const why = press.do === 'engine' ? car.toggleEngine() : car.shift(press.gear);
+        const why = press.do === 'engine' ? car.toggleEngine() : car.shift(press.gear, this.keys.pedals.brake);
         if (why) hud.refuse(why);
       }
     }
