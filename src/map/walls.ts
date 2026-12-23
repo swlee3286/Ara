@@ -1,5 +1,5 @@
 /** 차가 뚫고 지나갈 수 없는 것: 건물 벽, 난간, 지하차도 벽, 가로등과 나무 */
-import { intersect } from './geom';
+import { distToSegment, intersect } from './geom';
 import { Grid } from './grid';
 import type { Pt } from './types';
 
@@ -47,6 +47,20 @@ export class Walls {
     const { a, b, radius: r } = wall;
     this.list.push(wall);
     this.grid.add(wall, Math.min(a[0], b[0]) - r, Math.min(a[1], b[1]) - r, Math.max(a[0], b[0]) + r, Math.max(a[1], b[1]) + r);
+  }
+
+  /** 상자에 닿을 수 있는 벽. 한 벽이 두 번 이상 나올 수 있다. */
+  within(x0: number, y0: number, x1: number, y1: number, use: (wall: Wall) => void): void {
+    this.grid.each(x0, y0, x1, y1, use);
+  }
+
+  /** 땅 위의 한 점 둘레 radius 안에 벽이나 기둥이 없는지 */
+  clear(x: number, y: number, radius: number): boolean {
+    let free = true;
+    this.grid.each(x - radius, y - radius, x + radius, y + radius, (wall) => {
+      if (free && wall.low < 1.6 && wall.high > 0.3 && distToSegment([x, y], wall.a, wall.b) < radius + wall.radius) free = false;
+    });
+    return free;
   }
 
   /** 두 점 사이를 건물 벽처럼 높은 것이 가리는지 */
