@@ -2,6 +2,7 @@
  * 채점관. 시험 코스를 달리는 동안 줄곧 지켜보며 감점과 실격을 때, 자리, 빠르기, 까닭과 함께 적는다.
  * 화면은 모른다. 화면은 적힌 것을 읽어 보여 주기만 한다.
  */
+import type { Side } from '../car/car';
 import type { Pt } from '../map/types';
 import { Finish } from './finish';
 import { FAILS, FAULTS, FULL, isFail, PASS, type FailId, type FaultId } from './items';
@@ -51,6 +52,7 @@ export class Judge {
   readonly trail: Pt[];
   private readonly now: Moment;
   private rules: Rule[] = [];
+  private start = new Start();
   private finish = new Finish();
   private readonly before: number;
 
@@ -84,6 +86,11 @@ export class Judge {
     return this.finish.done;
   }
 
+  /** 출발하기 전에 살핀 쪽 */
+  get seen(): ReadonlySet<Side> {
+    return this.start.seen;
+  }
+
   get sheet(): Sheet {
     return { notes: this.notes, trail: this.trail, seconds: this.before + this.now.seconds };
   }
@@ -91,8 +98,9 @@ export class Judge {
   /** 차를 출발 지점에 놓았다. moving이면 이미 출발한 뒤라 출발할 때의 일은 다시 보지 않는다. */
   place(car: Scene['car'], moving = false): void {
     this.now.place(car, moving);
+    this.start = new Start(moving);
     this.finish = new Finish();
-    this.rules = [new Start(moving), new Lanes(), new Turns(), new Lines(), new Pace(), new Wait(moving), new Space(this.now.ways), this.finish];
+    this.rules = [this.start, new Lanes(), new Turns(), new Lines(), new Pace(), new Wait(), new Space(this.now.ways), this.finish];
   }
 
   /** dt초 동안 움직인 뒤의 모습을 본다. */

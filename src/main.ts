@@ -1,4 +1,4 @@
-/** 게임의 시작. 동네를 만들고, 출발 지점과 시험 코스를 고르고, 운전 화면과 메뉴를 오간다. */
+/** 게임의 시작. 동네를 만들고, 출발 지점과 시험 코스를 고르고, 운전 화면과 메뉴, 결과표를 오간다. */
 import mapText from '../map.json?raw';
 import type { Pose } from './car/car';
 import { Starts, type Start } from './car/start';
@@ -9,9 +9,11 @@ import type { MapData, Pt } from './map/types';
 import { buildShapes } from './map/shapes';
 import { find } from './ui/dom';
 import { Drive } from './ui/drive';
-import { lost, notice, resume, troubled } from './ui/lost';
+import { lost, notice, resume, troubled, type Ride } from './ui/lost';
 import { Menu, type Page } from './ui/menu';
+import type { Mode } from './ui/mode';
 import { Picker, type Trip } from './ui/picker';
+import { Result } from './ui/result';
 
 /** 출발 지점과 목적지, 최근에 달린 코스의 번호는 이 컴퓨터의 브라우저에만 저장한다. */
 const SAVED = { start: 'ara.start', goal: 'ara.goal', courses: 'ara.courses' };
@@ -59,10 +61,12 @@ async function main(): Promise<void> {
   let start = loadStart(starts);
   await painted();
 
-  let mode: 'menu' | 'drive' | 'pick' = 'menu';
+  let screen: 'menu' | 'drive' | 'pick' | 'result' = 'menu';
   let page: Page = 'start';
   /** 달리는 시험 코스. 자유롭게 달리는 중이면 null */
   let course: Course | null = null;
+  /** 결과표를 어떻게 보게 되었는지. 다 달렸는지, 중간에 그만두었는지 */
+  let ended: 'done' | 'stopped' = 'done';
   let drive: Drive;
   try {
     drive = new Drive(find('#view'), buildShapes(map), {
@@ -71,14 +75,16 @@ async function main(): Promise<void> {
       arrive() {
         if (!course) saveGoal(null);
       },
-      finish() {
-        drive.pause();
-        openMenu('done');
-      },
+      finish: () => finish('done'),
       lost() {
         const { x, y, z, heading } = drive.car;
-        const { guide, trip } = drive;
-        const ride = { pose: { x, y, z, heading }, course: course?.number ?? '', left: guide.remaining.length, guided: guide.goal !== null, trip };
+        const { guide, trip, exam } = drive;
+        const ride: Ride = {
+          pose: { x, y, z, heading },
+          exam: exam && course && { number: course.number, left: guide.remaining.length, mode: exam.mode, sheet: exam.judge.sheet, ended: screen === 'result' ? ended : null },
+          guided: guide.goal !== null,
+          trip,
+        };
         return lost(page === 'pause' ? ride : null, `${drive.device} · 켜고 ${Math.round(performance.now() / 1000)}초 뒤`);
       },
     });
@@ -95,19 +101,20 @@ async function main(): Promise<void> {
   const courses = new Courses(drive.router, starts);
 
   const openMenu = (to: Page = page, note = '') => {
-    mode = 'menu';
+    const { exam } = drive;
+    screen = 'menu';
     page = to;
     menu.show({
       page,
       place: start ? map.roads[start.road].name || '이름 없는 길' : '',
-      course: course?.number ?? '',
+      // 실전에서는 점수를 마지막에 본다.
+      exam: exam && course && { number: course.number, mode: exam.mode, score: exam.mode === 'real' ? '' : `${exam.judge.score}점${exam.judge.failed ? ' (실격)' : ''}` },
       goal: drive.guide.goal?.name ?? '',
-      trip: drive.trip,
       note,
     });
   };
   const run = () => {
-    mode = 'drive';
+    screen = 'drive';
     page = 'pause';
     menu.hide();
     drive.run();
@@ -116,9 +123,27 @@ async function main(): Promise<void> {
     drive.pause();
     openMenu('pause');
   };
+  /** 시험을 마치고 결과표를 보여 준다. */
+  const finish = (how: typeof ended) => {
+    const { exam, trip } = drive;
+    if (!exam || !course) return;
+    drive.pause();
+    menu.hide();
+    screen = 'result';
+    ended = how;
+    result.show({ mode: exam.mode, number: course.number, judge: exam.judge, trip, stopped: how === 'stopped' });
+  };
+  /** 고른 코스를 처음부터 달린다. */
+  const tour = (chosen: Course, mode: Mode) => {
+    course = chosen;
+    result.hide();
+    drive.tour(chosen, mode);
+    run();
+  };
   /** 출발 지점에 차를 세워 두고 처음 화면을 연다. */
   const home = () => {
     course = null;
+    result.hide();
     drive.head(null);
     if (start) drive.place(start);
     openMenu('start');
@@ -140,17 +165,23 @@ async function main(): Promise<void> {
   let back: () => void = openMenu;
   /** 지도를 연다. */
   const pick = () => {
-    back = mode === 'drive' ? run : () => openMenu();
-    if (mode === 'drive') drive.pause();
-    mode = 'pick';
+    if (screen === 'result') {
+      back = () => {
+        screen = 'result';
+        result.open();
+      };
+    } else back = screen === 'drive' ? run : () => openMenu();
+    if (screen === 'drive') drive.pause();
+    screen = 'pick';
     menu.hide();
+    result.hide();
   };
   const seek = () => {
     pick();
     picker.seek(drive.guide.goal ?? loadGoal(), drive.car);
   };
   const chooseStart = () => {
-    if (mode !== 'pick') pick();
+    if (screen !== 'pick') pick();
     picker.open(start, page === 'start' ? null : drive.car, start !== null);
   };
 
@@ -162,9 +193,15 @@ async function main(): Promise<void> {
     if (made) seen.add(made.number);
     return made;
   };
-  const chooseCourse = () => {
+  const chooseCourse = (mode: Mode) => {
     pick();
-    picker.tour(recent().flatMap((number) => courses.find(number) ?? []));
+    picker.tour(recent().flatMap((number) => courses.find(number) ?? []), mode);
+  };
+  /** 달리던 것을 처음부터 다시 */
+  const restart = () => {
+    if (course && drive.exam) return tour(course, drive.exam.mode);
+    if (start) drive.place(start);
+    run();
   };
 
   const menu = new Menu({
@@ -174,11 +211,8 @@ async function main(): Promise<void> {
       run();
     },
     course: chooseCourse,
-    restart() {
-      if (course) drive.tour(course);
-      else if (start) drive.place(start);
-      run();
-    },
+    restart,
+    stop: () => finish('stopped'),
     rescue() {
       const { x, y, heading } = drive.car;
       const near = starts.near([x, y], { heading }) ?? start;
@@ -224,12 +258,10 @@ async function main(): Promise<void> {
     },
     another,
     find: (number) => courses.find(number),
-    course(chosen) {
-      course = chosen;
+    course(chosen, mode) {
       save('courses', [chosen.number, ...recent().filter((number) => number !== chosen.number)].slice(0, RECENT));
       picker.close();
-      drive.tour(chosen);
-      run();
+      tour(chosen, mode);
     },
     move: chooseStart,
     cancel() {
@@ -237,11 +269,13 @@ async function main(): Promise<void> {
       back();
     },
   });
+  const result = new Result(map, { course: () => chooseCourse(drive.exam?.mode ?? 'practice'), restart, home });
   const escape = () => {
-    if (mode === 'drive') pause();
-    else if (mode === 'menu' && page === 'pause') run();
-    else if (mode === 'menu' && page === 'done') home();
-    else if (mode === 'pick' && start) {
+    if (screen === 'drive') pause();
+    else if (screen === 'result') result.close();
+    else if (screen === 'menu') {
+      if (!menu.back() && page === 'pause') run();
+    } else if (start) {
       picker.close();
       back();
     }
@@ -252,20 +286,23 @@ async function main(): Promise<void> {
   });
   // 다른 창으로 옮겨 가면 차가 혼자 굴러가지 않게 멈춘다.
   window.addEventListener('blur', () => {
-    if (mode === 'drive') pause();
+    if (screen === 'drive') pause();
   });
 
   loading.hidden = true;
   const ride = start && resume();
   if (ride) {
-    course = courses.find(ride.course);
-    if (course) drive.tour(course, ride.pose, ride.left);
-    else drive.place(ride.pose);
+    const { pose, exam, guided } = ride;
+    course = exam && courses.find(exam.number);
+    if (exam && course) drive.tour(course, exam.mode, { pose, left: exam.left, sheet: exam.sheet });
+    else drive.place(pose);
     drive.trip = ride.trip;
-    const saved = ride.guided && !course ? loadGoal() : null;
+    const saved = guided && !course ? loadGoal() : null;
     const trip = saved && plan(saved.p, saved.name);
     if (trip) drive.head(trip.goal);
-    openMenu('pause', '3D 그림이 끊겨서 다시 열었어요. 달리던 자리에서 이어집니다.');
+    page = 'pause';
+    if (exam?.ended && course) finish(exam.ended);
+    else openMenu('pause', '3D 그림이 끊겨서 다시 열었어요. 달리던 자리에서 이어집니다.');
   } else if (start) {
     home();
   } else {

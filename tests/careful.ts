@@ -153,7 +153,7 @@ export function exam(map: MapData, shapes: Shapes, ground: Surface, course: Cour
   let look: Side | null = null;
   let [now, still, wait] = [clock, 0, 0];
   const at = (parts: readonly Part[], s: number) => (careless ? undefined : parts.find((p) => s >= p.from && s < p.to)?.side) ?? null;
-  const watch = (car: Car, dt: number) => judge.watch({ car, look, bump: null, clock: now, plan: planOf(guide) }, dt);
+  const watch = (car: Car, dt: number) => judge.watch({ car, looks: look ? [look] : [], bump: null, clock: now, plan: planOf(guide) }, dt);
 
   const result = ride(
     map,

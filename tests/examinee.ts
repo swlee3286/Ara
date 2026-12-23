@@ -161,7 +161,7 @@ export class Examinee {
     for (const o of this.others) Object.assign(o, { x: o.x + Math.cos(o.heading) * o.speed * STEP, y: o.y + Math.sin(o.heading) * o.speed * STEP });
     this.clock += STEP;
     const { car, look, bump, clock, plan } = this;
-    this.judge.watch({ car, look, bump, clock, plan: { ...plan, kindAt: (junction) => plan.kinds[junction] ?? null, passes: () => true } }, STEP);
+    this.judge.watch({ car, looks: look ? [look] : [], bump, clock, plan: { ...plan, kindAt: (junction) => plan.kinds[junction] ?? null, passes: () => true } }, STEP);
     this.bump = null;
   }
 

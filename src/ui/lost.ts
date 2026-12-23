@@ -4,7 +4,9 @@
  * 자꾸 끊기면 그만두고, 까닭을 찾는 데 쓸 것을 화면에 적는다.
  */
 import type { Pose } from '../car/car';
+import type { Sheet } from '../scoring/judge';
 import { button, el, find } from './dom';
+import type { Mode } from './mode';
 
 /** 이 탭에서만 기억한다. */
 const SAVED = 'ara.lost';
@@ -17,9 +19,8 @@ const WAIT = 1500;
 /** 끊길 때 달리던 자리와 가던 곳 */
 export interface Ride {
   pose: Pose;
-  /** 시험 코스의 번호와 남은 토막의 수. 자유롭게 달리는 중이면 빈 글자와 0 */
-  course: string;
-  left: number;
+  /** 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었는지. 자유롭게 달리는 중이면 null */
+  exam: { number: string; left: number; mode: Mode; sheet: Sheet; ended: 'done' | 'stopped' | null } | null;
   /** 목적지로 안내하던 중인지 */
   guided: boolean;
   /** 달린 거리(m)와 시간(초) */

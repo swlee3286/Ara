@@ -10,7 +10,8 @@ const DRAG = 0.5;
 const LOOSE = 2;
 
 export class Start implements Rule {
-  private readonly seen = new Set<Side>();
+  /** 출발하기 전에 본 쪽 */
+  readonly seen = new Set<Side>();
   private loose = 0;
   /** 주차 브레이크를 건 채 멈춰 있다가 그대로 움직인 거리(m) */
   private drag = 0;
@@ -20,9 +21,9 @@ export class Start implements Rule {
   constructor(private gone = false) {}
 
   watch(now: Moment, mark: Mark): void {
-    const { car, look, v, dt } = now;
+    const { car, looks, v, dt } = now;
     if (!this.gone) {
-      if (look) this.seen.add(look);
+      for (const side of looks) this.seen.add(side);
       if (Math.abs(now.run) > MOVED) this.go(now, mark);
     }
 

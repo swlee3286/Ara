@@ -1,6 +1,6 @@
-/** 운전 화면. 차를 움직이고 눈과 거울의 카메라를 차에 맞춰 풍경을 그린다. */
+/** 운전 화면. 차를 움직이고 눈과 거울의 카메라를 차에 맞춰 풍경을 그린다. 시험 코스에서는 채점관이 함께 탄다. */
 import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
-import { Car, WHEELBASE, type Pose } from '../car/car';
+import { Car, WHEELBASE, type Pose, type Side } from '../car/car';
 import { Keys, type Press } from '../car/keys';
 import { Surface } from '../car/surface';
 import type { Course } from '../course/course';
@@ -12,6 +12,11 @@ import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
 import { World } from '../map/world';
+import { aroundOf, planOf } from '../scoring/game';
+import { isFail } from '../scoring/items';
+import { Judge, type Note, type Sheet } from '../scoring/judge';
+import type { Around, Plan, Scene } from '../scoring/moment';
+import { Ways } from '../scoring/ways';
 import type { Driver } from '../traffic/cars';
 import { Crowd } from '../traffic/crowd';
 import { Board } from './board';
@@ -20,7 +25,9 @@ import { Cockpit } from './cockpit';
 import { CabinLight } from './finish';
 import { Hud } from './hud';
 import { aim, inFront, Mirrors } from './mirrors';
+import type { Mode } from './mode';
 import { Quality, type Picture } from './quality';
+import { Tone } from './tone';
 import { Voice } from './voice';
 
 const degrees = Math.PI / 180;
@@ -30,8 +37,6 @@ const TURN = 72 * degrees;
 const WIDE = 90 * degrees;
 /** 방향지시등이 한 번 켜지거나 꺼져 있는 시간(초) */
 const BLINK = 0.36;
-/** 시동까지 끈 뒤 이만큼 있다가 시험 코스를 마친다(초). */
-const REST = 0.8;
 /** 1초에 120번, 144번 바뀌는 화면에서는 한 번씩 걸러 그린다. 이보다 빨리 다시 그리지 않는다(1000분의 1초). */
 const SOON = 9;
 
@@ -46,6 +51,9 @@ const UNAIDED = /swiftshader|llvmpipe|basic render/i;
 /** 이름에서 사람이 알아볼 부분만 남긴다. */
 const shortName = (device: string): string => device.replace(/^ANGLE \([^,]*, ?/, '').replace(/ \(0x.*| Direct3D.*|, .*$/, '');
 
+/** 채점하지 않을 때 살핀 쪽 */
+const UNSEEN: ReadonlySet<Side> = new Set();
+
 const X = new Vector3(1, 0, 0);
 const Y = new Vector3(0, 1, 0);
 const Z = new Vector3(0, 0, 1);
@@ -55,6 +63,8 @@ export class Drive {
   readonly router: Router;
   readonly guide: Guide;
   readonly voice = new Voice();
+  /** 시험 코스를 달리는 방법과 채점관. 자유롭게 달리는 중이면 null */
+  exam: { mode: Mode; judge: Judge } | null = null;
   /** 그래픽 장치의 이름 */
   readonly device: string;
   private readonly renderer: WebGLRenderer;
@@ -62,10 +72,14 @@ export class Drive {
   private readonly world: World;
   /** 다른 차와 걷는 사람 */
   readonly crowd: Crowd;
+  private readonly around: Around;
+  private readonly plan: Plan;
   private readonly roads: RoadIndex;
   private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
   private readonly hud = new Hud();
+  private readonly tone = new Tone();
+  private readonly ways: Ways;
   private readonly keys: Keys;
   private readonly quality = new Quality(() => this.cost());
   private readonly outer = new PerspectiveCamera(60, 1, 0.4, 12000);
@@ -87,8 +101,6 @@ export class Drive {
   private roadAge = 1;
   /** 출발한 뒤 달린 거리(m)와 시간(초) */
   trip = { distance: 0, seconds: 0 };
-  /** 시험 코스를 다 달리고 차를 세워 둔 시간(초) */
-  private parked = 0;
   /** 신호가 돈 시간(초). 할 때마다 다른 때에서 시작하고, 멈춰 있는 동안에는 신호도 멈춘다. */
   private time = Math.random() * 600;
 
@@ -102,7 +114,7 @@ export class Drive {
       goal: () => void;
       /** 목적지나 시험 코스의 도착 지점에 닿았을 때 */
       arrive: () => void;
-      /** 시험 코스를 다 달리고 차를 세워 시동까지 껐을 때 */
+      /** 시험이 끝났을 때. 다 달리고 차를 세웠거나, 실전에서 실격했다. */
       finish: () => void;
       /** 그래픽 장치에 탈이 나서 그림이 끊겼을 때. 자꾸 끊기면 true */
       lost: () => boolean;
@@ -126,9 +138,12 @@ export class Drive {
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
     this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map);
     this.crowd = new Crowd(shapes);
+    this.around = aroundOf(this.crowd, shapes.walls);
+    this.ways = new Ways(shapes.roads, shapes.signals);
     this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls, this.crowd));
     this.router = new Router(shapes.roads.map);
     this.guide = new Guide(this.router, shapes.roads, (text) => this.tell(text), on.arrive);
+    this.plan = planOf(this.guide);
     this.keys = new Keys((press) => (press.do === 'pause' ? on.pause() : press.do === 'goal' ? on.goal() : this.press(press)));
     this.resize();
     window.addEventListener('resize', () => this.resize());
@@ -141,13 +156,16 @@ export class Drive {
     requestAnimationFrame(this.frame);
   }
 
-  /** 차를 옮긴다. ready이면 안전벨트와 시동은 그대로 둔다. */
+  /** 차를 옮긴다. ready이면 달리던 중이라 안전벨트와 시동은 그대로 둔다. */
   place(pose: Pose, ready = false): void {
-    this.car.place(pose, ready);
+    const { car, exam } = this;
+    car.place(pose, ready);
     if (!ready) this.trip = { distance: 0, seconds: 0 };
-    Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1, parked: 0 });
-    this.guide.moved(this.car);
+    Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1 });
+    this.guide.moved(car);
     this.crowd.reset(this.driver, this.time);
+    exam?.judge.place(car, ready);
+    this.hud.begin(exam?.mode === 'real' ? 'none' : exam && !ready ? 'exam' : 'plain');
     this.stale = true;
   }
 
@@ -157,8 +175,10 @@ export class Drive {
     return { box, speed, signal, idle: !engine || gear === 'P' };
   }
 
-  /** 목적지를 정하고 안내를 시작한다. null이면 안내를 그만둔다. 갈 수 없는 곳이면 false */
+  /** 채점을 그만두고, 목적지를 정해 안내를 시작한다. null이면 안내도 그만둔다. 갈 수 없는 곳이면 false */
   head(goal: Goal | null): boolean {
+    this.exam = null;
+    this.hud.score('');
     this.stale = true;
     if (goal) return this.guide.begin(goal, this.car);
     this.guide.stop();
@@ -166,11 +186,21 @@ export class Drive {
     return true;
   }
 
-  /** 시험 코스의 출발 지점에 차를 세우고 안내를 시작한다. 달리다 만 자리(pose)와 남은 토막의 수(left)를 주면 거기서 잇는다. */
-  tour({ start, goal, route }: Course, pose: Pose = start, left = Infinity): void {
+  /** 시험 코스의 출발 지점에 차를 세우고 안내와 채점을 시작한다. 달리다 만 자리(pose)와 남은 토막의 수(left), 하던 채점을 주면 거기서 잇는다. */
+  tour({ start, goal, route }: Course, mode: Mode, from?: { pose: Pose; left: number; sheet: Sheet }): void {
     this.head(null);
-    this.place(pose);
-    this.guide.follow(goal, route, this.car, Math.max(0, route.legs.length - left));
+    // 달린 길이 있으면 이미 출발한 것이다.
+    const moving = from !== undefined && from.sheet.trail.length > 1;
+    if (moving) this.car.belt = this.car.engine = true;
+    this.exam = { mode, judge: new Judge(this.ways, this.around, (note) => this.mark(note), from?.sheet) };
+    this.place(from?.pose ?? start, moving);
+    this.guide.follow(goal, route, this.car, from ? Math.max(0, route.legs.length - from.left) : 0);
+  }
+
+  /** 감점이나 실격을 알린다. 까닭은 연습할 때만 보여 준다. */
+  private mark(note: Note): void {
+    this.tone.play(isFail(note.id) ? 'fail' : 'fault');
+    if (this.exam?.mode === 'practice') this.hud.mark(note, this.time);
   }
 
   /** 운전하는 화면에 짧게 알린다. */
@@ -234,6 +264,7 @@ export class Drive {
     this.running = this.keys.active = true;
     this.last = performance.now();
     this.hud.show(true);
+    this.tone.wake();
     if (this.greeted) return;
     this.greeted = true;
     if (!this.guide.goal) this.hud.caption('N을 누르면 네비게이션 목적지를 고를 수 있어요.');
@@ -334,10 +365,21 @@ export class Drive {
       this.roadAge = 0;
       this.road = this.roadName();
     }
-    hud.update(car, this.road, this.guide.arrived);
+    const looks = this.keys.glances();
+    const { exam } = this;
+    if (exam) this.watch(exam, { car, looks, bump, clock: this.time, plan: this.plan }, dt);
+    hud.update(car, this.road, this.guide.arrived, exam?.judge.seen ?? UNSEEN, this.time);
     hud.guide(this.guide, car.speed * 3.6);
-    this.parked = this.guide.arrived && car.parked ? this.parked + dt : 0;
-    if (this.parked > REST) this.on.finish();
+  }
+
+  /** 채점관이 dt초 동안의 운전을 본다. */
+  private watch({ mode, judge }: NonNullable<Drive['exam']>, scene: Scene, dt: number): void {
+    judge.watch(scene, dt);
+    const failed = judge.failed && mode === 'practice';
+    this.hud.score(mode === 'real' ? '실전' : `${failed ? '실격 · ' : ''}${judge.score}점`, failed);
+    if (!judge.done && !(mode === 'real' && judge.failed)) return;
+    if (judge.done) this.tone.play('done');
+    this.on.finish();
   }
 
   private roadName(): string {
@@ -365,6 +407,7 @@ export class Drive {
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
     const { gear, engine, belt, parking, signal } = car;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { speed: car.speed * 3.6, gear, engine, belt, parking, signal, lit }, dt);
+    this.cockpit.navi.bare = this.exam?.mode === 'real';
     this.cockpit.navi.update(car, this.guide, this.road, this.running ? dt : 0, this.stale);
     this.world.mark(this.guide.end);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);

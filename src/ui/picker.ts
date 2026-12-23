@@ -9,6 +9,7 @@ import { MapPainter } from '../map/plan';
 import type { MapData, Pt } from '../map/types';
 import { View } from '../map/view';
 import { button, el, find } from './dom';
+import { MODES, type Mode } from './mode';
 import { meters } from './navi';
 
 interface Spot {
@@ -57,8 +58,8 @@ export interface PickerActions {
   another: () => Course | null;
   /** 번호로 시험 코스를 찾는다. 없는 번호면 null */
   find: (number: string) => Course | null;
-  /** 시험 코스를 정했을 때 */
-  course: (course: Course) => void;
+  /** 연습이나 실전을 할 시험 코스를 정했을 때 */
+  course: (course: Course, mode: Mode) => void;
   /** 시험 코스를 고르다가 출발 지점을 바꾸려 할 때 */
   move: () => void;
   cancel: () => void;
@@ -68,7 +69,7 @@ const PLACES = '역, 아파트, 학교, 도로 이름으로 찾기';
 const TITLES = {
   start: ['어디에서 출발할까요?', '지도에서 도로를 누르세요. 끌면 움직이고 휠로 확대합니다.', PLACES],
   goal: ['어디로 갈까요?', '지도에서 갈 곳을 누르거나 이름으로 찾으세요.', PLACES],
-  course: ['시험 코스', '파란 길을 따라 달립니다. 번호가 같으면 코스도 같으니 가족과 번호를 나누면 같은 코스로 겨룰 수 있어요.', '코스 번호로 찾기'],
+  course: ['시험 코스 고르기', '파란 길을 따라 달립니다. 번호가 같으면 코스도 같으니 가족과 번호를 나누면 같은 코스로 겨룰 수 있어요.', '코스 번호로 찾기'],
 } as const;
 /** 갖추지 못한 조건을 알리는 말. 코스의 단계(gradeOf)로 찾는다. */
 const LACKING = ['', '이 근처에서는 3~5km인 코스가 없어 길이가 달라요.', '이 근처에서는 차로를 바꿀 곳이 적어요.', '이 근처에서는 신호 교차로가 적어요.'];
@@ -96,6 +97,8 @@ export class Picker {
   /** 도착하는 곳과 거기까지 가는 길 */
   private end: Pt | null = null;
   private course: Course | null = null;
+  /** 시험 코스로 연습을 할지 실전을 할지 */
+  private exam: Mode = 'practice';
   /** 최근에 달린 코스. 새것부터 */
   private recent: readonly Course[] = [];
   private car: Pose | null = null;
@@ -130,6 +133,8 @@ export class Picker {
     this.input.oninput = () => (this.mode === 'course' ? this.lookUp() : this.search());
     this.input.onkeydown = (e) => {
       if (e.key !== 'Enter' || e.isComposing) return;
+      // 바로 운전 화면으로 넘어갈 때 같은 Enter로 시동까지 걸리지 않게 한다.
+      e.stopPropagation();
       const touring = this.mode === 'course';
       // 번호를 적다 말았거나 잘못 적었으면 시작하지 않는다.
       if (touring && this.input.value && digitsOf(this.input.value) !== this.course?.number) return;
@@ -187,9 +192,11 @@ export class Picker {
     this.input.focus();
   }
 
-  /** 시험 코스를 고른다. 새로 만든 코스를 먼저 보여 준다. */
-  tour(recent: readonly Course[]): void {
+  /** 연습이나 실전을 할 시험 코스를 고른다. 새로 만든 코스를 먼저 보여 준다. */
+  tour(recent: readonly Course[], mode: Mode): void {
+    this.exam = mode;
     this.show('course', null, true);
+    this.title.textContent = `${MODES[mode].name}: ${TITLES.course[0]}`;
     this.recent = recent;
     this.offer(this.actions.another());
     this.listRecent();
@@ -247,7 +254,7 @@ export class Picker {
           // 키보드로 고를 때 거푸 누를 수 있게 한다.
           this.card.querySelector('button')?.focus();
         }),
-        button('이 코스로 출발', () => actions.course(course), 'main'),
+        button(MODES[this.exam].go, () => actions.course(course, this.exam), 'main'),
       );
       this.aim(() => this.showRoute());
     }

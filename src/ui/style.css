@@ -208,6 +208,43 @@ kbd + kbd {
   color: #fff;
 }
 
+/* 앞에서 낮아지는 제한속도와 거기까지의 거리 */
+#lower {
+  display: none;
+  align-items: center;
+  gap: 9px;
+  padding: 4px 13px 4px 5px;
+  border-radius: 21px;
+  background: var(--panel);
+  font-size: 15px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+#lower.on {
+  display: flex;
+}
+
+#lower b {
+  display: grid;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 4px solid #d8232a;
+  border-radius: 50%;
+  background: #fff;
+  color: #16181b;
+  line-height: 1;
+}
+
+#lower.school {
+  padding-left: 8px;
+}
+
+#lower.school b {
+  box-shadow: 0 0 0 3px #f7c51d;
+}
+
 #caption {
   position: absolute;
   top: 74px;
@@ -330,6 +367,101 @@ kbd + kbd {
   color: var(--ink);
 }
 
+/* 점수와 감점한 까닭 */
+#score {
+  display: none;
+  padding: 5px 15px 7px;
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 19px;
+  font-weight: 700;
+}
+
+#score.on {
+  display: block;
+}
+
+#score.fail {
+  background: #b3181f;
+}
+
+#score.hit {
+  animation: hit 1.4s;
+}
+
+@keyframes hit {
+  0%,
+  45% {
+    background: #ffb02e;
+    color: #1b232c;
+  }
+}
+
+/* 출발하기 전에는 할 일 목록에 자리를 내준다. */
+#hud.waiting #score {
+  display: none;
+}
+
+#notes {
+  display: grid;
+  gap: 8px;
+  width: 292px;
+}
+
+#notes:empty {
+  display: none;
+}
+
+#notes li {
+  display: flex;
+  gap: 12px;
+  padding: 9px 14px 11px 12px;
+  border-left: 6px solid #ffb02e;
+  border-radius: 10px;
+  background: rgba(18, 24, 32, 0.93);
+  font-size: 14.5px;
+  line-height: 1.42;
+  animation: drop 0.25s;
+}
+
+@keyframes drop {
+  from {
+    opacity: 0;
+    transform: translateX(-24px);
+  }
+}
+
+#notes li > b {
+  flex: none;
+  min-width: 42px;
+  color: #ffc45c;
+  font-size: 25px;
+  line-height: 1.2;
+}
+
+#notes strong,
+#notes small {
+  display: block;
+}
+
+#notes strong {
+  font-size: 15.5px;
+}
+
+#notes small {
+  margin-top: 4px;
+  font-size: 13px;
+}
+
+#notes li.fail {
+  border-color: #ff7a70;
+  background: rgba(128, 17, 22, 0.95);
+}
+
+#notes li.fail > b {
+  color: #fff;
+}
+
 #ready {
   padding: 12px 16px;
   border-radius: 10px;
@@ -386,7 +518,7 @@ kbd + kbd {
   opacity: 1;
 }
 
-/* 처음 화면과 일시정지 */
+/* 처음 화면과 일시정지, 채점 기준 */
 
 #menu {
   position: fixed;
@@ -438,6 +570,100 @@ kbd + kbd {
   grid-column: 1 / -1;
   padding: 14px 18px;
   font-size: 18px;
+}
+
+/* 연습과 실전 */
+.buttons .mode {
+  display: grid;
+  gap: 5px;
+  align-content: start;
+  padding: 15px 18px 17px;
+  border-color: transparent;
+  background: var(--accent);
+  color: #fff;
+  text-align: left;
+}
+
+.buttons .mode:hover {
+  background: #4a93ec;
+}
+
+.buttons .mode + .mode {
+  background: #b5403a;
+}
+
+.buttons .mode + .mode:hover {
+  background: #c9534c;
+}
+
+.mode b {
+  font-size: 21px;
+}
+
+.mode span {
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.45;
+}
+
+.card.wide {
+  width: min(960px, 100%);
+}
+
+/* 채점 기준은 길어서, 내려 읽는 동안 돌아가기 단추를 위에 붙여 둔다. */
+.card.wide {
+  --panel: #18212b;
+}
+
+.card .title {
+  position: sticky;
+  top: -16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin: -26px -30px 0;
+  padding: 18px 30px 14px;
+  border-radius: 14px;
+  background: var(--panel);
+}
+
+.criteria {
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.criteria > p {
+  color: var(--muted);
+}
+
+.criteria h2 {
+  margin: 20px 0 4px;
+  color: #ffc45c;
+  font-size: 17px;
+}
+
+.criteria .fails h2 {
+  color: #ff8a80;
+}
+
+.criteria ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 26px;
+}
+
+.criteria li {
+  padding: 7px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.criteria li b,
+.criteria li span {
+  display: block;
+}
+
+.criteria li span {
+  color: var(--muted);
 }
 
 .choices {
@@ -538,11 +764,12 @@ kbd + kbd {
 }
 
 /* 밑에 깔린 지도의 글자가 비치지 않게 한다. */
-#picker {
+#picker,
+#result {
   --panel: #1b222b;
 }
 
-#picker:not([hidden]) ~ #credit {
+:is(#picker, #result):not([hidden]) ~ #credit {
   color: #38434e;
   text-shadow:
     0 0 3px #fff,
@@ -708,6 +935,15 @@ kbd + kbd {
   pointer-events: none;
 }
 
+/* 결과표에서 출발한 곳. 번호 점이 겹쳐도 보이게 조금 띄운다. */
+.flag.start {
+  background: #1c5fae;
+}
+
+#result .flag {
+  top: -22px;
+}
+
 .flag::after {
   content: '';
   position: absolute;
@@ -719,8 +955,279 @@ kbd + kbd {
   transform: translateX(-50%);
 }
 
+.flag.start::after {
+  border-top-color: #1c5fae;
+}
+
+/* 결과표 */
+
+#result {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  grid-template-columns: 420px minmax(0, 1fr);
+  background: #dcdfd8;
+}
+
+#result:not([hidden]) ~ #credit {
+  right: 8px;
+  left: auto;
+}
+
+.sheet {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  padding: 20px 22px;
+  background: var(--panel);
+}
+
+.sheet header {
+  padding-left: 16px;
+  border-left: 7px solid var(--tone);
+}
+
+.sheet header.pass {
+  --tone: #4cc777;
+}
+
+.sheet header.low {
+  --tone: #ffb02e;
+}
+
+.sheet header.fail {
+  --tone: #ff6a5e;
+}
+
+.sheet header.stopped {
+  --tone: #9aa7b4;
+}
+
+.sheet header > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 14px;
+  margin: 3px 0 5px;
+}
+
+.sheet h1 {
+  color: var(--tone);
+  font-size: 42px;
+  line-height: 1.15;
+  outline: none;
+}
+
+.sheet .stopped h1 {
+  font-size: 30px;
+}
+
+.sheet small {
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.sheet .score {
+  font-size: 19px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+
+.sheet .score b {
+  margin-right: 2px;
+  font-size: 40px;
+  line-height: 1;
+}
+
+.sheet header > p {
+  margin-bottom: 5px;
+  font-size: 15px;
+  line-height: 1.45;
+}
+
+.sheet ol,
+.sheet .clean {
+  flex: 1;
+  min-height: 0;
+  margin: 16px -10px 0;
+  padding: 0 10px;
+}
+
+.sheet ol {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.sheet .clean {
+  color: var(--muted);
+}
+
+.sheet li button {
+  display: grid;
+  grid-template-columns: 26px minmax(0, 1fr) auto;
+  gap: 1px 11px;
+  align-items: center;
+  width: 100%;
+  padding: 10px 9px 11px;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  background: none;
+  font-size: 14.5px;
+  font-weight: 400;
+  line-height: 1.42;
+  text-align: left;
+}
+
+.sheet li button:hover,
+.sheet li button.on {
+  background: rgba(255, 255, 255, 0.11);
+}
+
+.sheet li button:focus-visible {
+  outline-offset: -3px;
+}
+
+.sheet li b {
+  font-size: 15.5px;
+}
+
+.sheet li em {
+  color: #ffc45c;
+  font-size: 17px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+.sheet li :is(span, small) {
+  grid-column: 2 / -1;
+}
+
+.sheet li i.fail + b + em {
+  color: #ff8a80;
+}
+
+/* 감점마다의 번호. 목록과 지도에서 같다. */
+.sheet li i,
+.dot {
+  display: grid;
+  place-items: center;
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border-radius: 50%;
+  background: #ffb02e;
+  color: #1b232c;
+  font-size: 13.5px;
+  font-style: normal;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.sheet li i.fail,
+.dot.fail {
+  background: #d8232a;
+  color: #fff;
+}
+
+.sheet .buttons {
+  grid-template-columns: 1fr 1fr;
+  margin: 14px 0 0;
+}
+
+.ground {
+  position: relative;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.dots {
+  position: absolute;
+  top: 0;
+  left: 0;
+}
+
+.dot {
+  position: absolute;
+  top: -13px;
+  left: -13px;
+  border: 2px solid #fff;
+  box-shadow: 0 1px 4px rgba(20, 30, 40, 0.5);
+}
+
+.dot:hover {
+  background: #ffc45c;
+}
+
+.dot.fail:hover {
+  background: #ee4a45;
+}
+
+.dot.on {
+  z-index: 1;
+  outline: 3px solid #1b222b;
+}
+
+.bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 2;
+  width: max-content;
+  max-width: min(300px, calc(100% - 16px));
+  padding: 9px 14px 11px;
+  border-radius: 10px;
+  background: var(--panel);
+  box-shadow: 0 2px 12px rgba(20, 30, 40, 0.45);
+  font-size: 14.5px;
+  line-height: 1.42;
+  pointer-events: none;
+}
+
+.bubble b {
+  display: flex;
+  justify-content: space-between;
+  gap: 16px;
+  font-size: 15.5px;
+}
+
+.bubble em {
+  color: #ffc45c;
+  font-style: normal;
+  white-space: nowrap;
+}
+
+/* 좁은 화면에서는 지도를 위에, 결과를 아래에 둔다. */
+@media (max-width: 820px) {
+  #result {
+    grid-template: 38% minmax(0, 1fr) / minmax(0, 1fr);
+  }
+
+  .ground {
+    order: -1;
+  }
+
+  .sheet {
+    padding: 14px 16px;
+  }
+
+  .sheet h1 {
+    font-size: 34px;
+  }
+
+  #result:not([hidden]) ~ #credit {
+    top: calc(38% - 19px);
+    bottom: auto;
+  }
+
+  #result .zoom {
+    bottom: 26px;
+  }
+}
+
 @media (max-width: 640px) {
-  .card dl {
+  .card dl,
+  .criteria ul {
     grid-template-columns: 1fr;
   }
 

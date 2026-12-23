@@ -27,7 +27,7 @@ export const FAULTS = {
   silent: { name: '진로변경 신호 불이행', law: 30, points: 7, rule: '방향지시등을 켜지 않고 차로를 바꾸거나 회전함' },
   tardy: { name: '진로변경 30미터 전 미신호', law: 31, points: 7, rule: '차로를 바꾸거나 회전하기 30m 전보다 늦게 방향지시등을 켬' },
   brief: { name: '진로변경 신호 미유지', law: 32, points: 7, rule: '차로를 다 바꾸기 전에 방향지시등을 끔' },
-  stuck: { name: '진로변경 신호 미중지', law: 33, points: 7, rule: '차로를 바꾼 뒤 10m 넘게 방향지시등을 켜 둠' },
+  stuck: { name: '진로변경 신호 미중지', law: 33, points: 7, rule: '차로를 바꾼 뒤 2초, 10m가 넘도록 방향지시등을 켜 둠' },
   double: { name: '진로변경 과다', law: 34, points: 7, rule: '잇따라 두 개 이상의 차로를 옮겨 감' },
   place: { name: '금지장소에서의 진로변경', law: 35, points: 7, rule: '교차로, 횡단보도, 흰 실선에서 차로를 바꿈' },
   entry: { name: '교차로 진입 통행 위반', law: 39, points: 7, rule: '맞지 않는 차로에서 좌회전이나 우회전을 함' },

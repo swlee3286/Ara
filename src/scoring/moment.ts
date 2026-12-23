@@ -49,8 +49,8 @@ export interface Plan {
 /** 화면이나 시험이 건네주는 것 */
 export interface Scene {
   readonly car: Car;
-  /** 고개를 돌린 쪽 */
-  readonly look: Side | null;
+  /** 지난번부터 고개를 돌려 본 쪽들 */
+  readonly looks: readonly Side[];
   readonly bump: Bump | null;
   /** 신호 시계(초) */
   readonly clock: number;
@@ -83,7 +83,7 @@ export interface Rule {
 
 export class Moment {
   car!: Car;
-  look: Side | null = null;
+  looks: readonly Side[] = [];
   bump: Bump | null = null;
   plan!: Plan;
   clock = 0;
@@ -144,12 +144,12 @@ export class Moment {
     return { x: x + Math.cos(heading) * MIDDLE, y: y + Math.sin(heading) * MIDDLE, z, heading };
   }
 
-  step({ car, look, bump, clock, plan }: Scene, dt: number): void {
+  step({ car, looks, bump, clock, plan }: Scene, dt: number): void {
     const { track } = this;
-    Object.assign(this, { car, look, bump, clock, plan, dt, v: car.speed, view: undefined });
+    Object.assign(this, { car, looks, bump, clock, plan, dt, v: car.speed, view: undefined });
     this.seconds += dt;
     this.run += car.speed * dt;
-    if (look) this.looked[look] = this.seconds;
+    for (const side of looks) this.looked[side] = this.seconds;
     this.watchLamp(car.signal);
     const last = this.trail.at(-1);
     if (!last || this.seconds - last.seconds >= EVERY - 1e-6) {

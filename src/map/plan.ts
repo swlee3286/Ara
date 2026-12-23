@@ -74,8 +74,8 @@ export class MapPainter {
   mode: Mode = 'plain';
   showBuildings = true;
   selection: Selection = {};
-  /** 지도 위에 겹쳐 그릴 갈 길 */
-  route: readonly Pt3[] | null = null;
+  /** 지도 위에 겹쳐 그릴 길. 갈 길이나 달려온 길 */
+  route: readonly (Pt | Pt3)[] | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -306,7 +306,7 @@ export class MapPainter {
   }
 
   /** 가는 쪽을 알려 주는 꺾쇠. gap은 꺾쇠 사이의 거리, size는 반쪽 크기(m) */
-  private chevrons(route: readonly Pt3[], gap: number, size: number): Path2D {
+  private chevrons(route: readonly (Pt | Pt3)[], gap: number, size: number): Path2D {
     const path = new Path2D();
     let left = gap / 2;
     for (let i = 1; i < route.length; i++) {

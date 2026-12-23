@@ -29,6 +29,7 @@ const COLORS = {
   edge: '#0b469f',
   ink: '#1c2733',
   bar: '#141b24',
+  dark: '#0d1219',
   box: '#0d57c4',
   red: '#e02a2a',
 };
@@ -93,6 +94,8 @@ export class Navi extends Screen {
   private shown = '';
   /** 1초에 다시 그리는 횟수 */
   rate = 15;
+  /** 지도를 숨기고 다음에 할 일만 보여 줄지 */
+  bare = false;
 
   constructor(private readonly map: MapData) {
     super(W, H);
@@ -153,6 +156,11 @@ export class Navi extends Screen {
   }
 
   private paint(car: Where, guide: Guide, road: string): void {
+    if (this.bare) {
+      this.plain(guide);
+      this.bottom(guide, road);
+      return;
+    }
     const { ctx, zoom: k, layers } = this;
     const guided = guide.route !== null;
     const [cx, cy] = [guided ? W * 0.67 : W * 0.5, H * 0.66];
@@ -388,6 +396,29 @@ export class Navi extends Screen {
     ctx.fillStyle = '#ffffff';
     ctx.font = `700 26px ${FONT}`;
     ctx.fillText(`${SHORT[after.kind]} ${meters(after.at - step.at)}`, 64, 185, 146);
+  }
+
+  /** 지도 없이 다음에 할 일을 크게 */
+  private plain({ step, after, distance }: Guide): void {
+    const { ctx } = this;
+    ctx.setTransform(1, 0, 0, 1, 0, 0);
+    ctx.fillStyle = COLORS.dark;
+    ctx.fillRect(0, 0, W, H);
+    if (!step) return;
+    ctx.lineCap = 'round';
+    this.icon(ICONS[step.kind], 60, 34, 196, 3, '#ffffff');
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'alphabetic';
+    ctx.font = `700 112px ${FONT}`;
+    ctx.fillText(meters(distance), 300, 142, 470);
+    ctx.font = `700 42px ${FONT}`;
+    ctx.fillText(`${placeOf(step)}${step.kind === 'arrive' ? '' : ` ${SHORT[step.kind]}`}`, 304, 206, 470);
+    if (!after || after.kind === 'arrive') return;
+    this.icon(ICONS[after.kind], 304, 236, 52, 3.2, '#8fb8f0');
+    ctx.fillStyle = '#8fb8f0';
+    ctx.font = `700 34px ${FONT}`;
+    ctx.fillText(`${SHORT[after.kind]} ${meters(after.at - step.at)}`, 370, 274, 400);
   }
 
   /** 목적지가 없을 때 고르는 방법 */

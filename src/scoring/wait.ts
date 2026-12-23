@@ -18,6 +18,8 @@ const LINE = { near: 12, wait: 45, past: 6 };
 const CROSS = { near: 18, car: 50, speed: 1 };
 
 export class Wait implements Rule {
+  /** 이미 출발했는지 */
+  private gone = false;
   private idle = 0;
   private green = 0;
   private free = 0;
@@ -26,9 +28,6 @@ export class Wait implements Rule {
   private told = false;
   /** 이 교차로에서 이미 감점했는지 */
   private blocked = false;
-
-  /** gone은 이미 출발했는지 */
-  constructor(private gone = false) {}
 
   watch(now: Moment, mark: Mark): void {
     const { v, dt, car, plan } = now;

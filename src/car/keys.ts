@@ -41,6 +41,8 @@ const PRESS: Record<string, Press> = {
 
 export class Keys {
   private readonly held = new Set<Hold>();
+  /** 앞서 물어본 뒤로 보려고 누른 쪽 */
+  private readonly tapped = new Set<Side>();
   /** 운전 화면이 아닐 때는 키를 받지 않는다. */
   active = false;
 
@@ -52,8 +54,10 @@ export class Keys {
       // Esc는 멈춘 화면에서 다시 돌아갈 때도 쓴다.
       if (!this.active && press?.do !== 'pause') return;
       e.preventDefault();
-      if (hold) this.held.add(hold);
-      else if (!e.repeat) this.onPress(press);
+      if (hold) {
+        this.held.add(hold);
+        if (hold === 'lookLeft' || hold === 'lookRight') this.tapped.add(hold === 'lookLeft' ? 'left' : 'right');
+      } else if (!e.repeat) this.onPress(press);
     });
     window.addEventListener('keyup', (e) => {
       const hold = HOLD[e.code];
@@ -65,6 +69,7 @@ export class Keys {
 
   release(): void {
     this.held.clear();
+    this.tapped.clear();
   }
 
   get pedals(): Pedals {
@@ -76,5 +81,14 @@ export class Keys {
   get look(): Side | null {
     const [left, right] = [this.held.has('lookLeft'), this.held.has('lookRight')];
     return left === right ? null : left ? 'left' : 'right';
+  }
+
+  /** 앞서 물어본 뒤로 본 쪽들. 화면이 느려 그사이에 눌렀다 뗀 것도 빠뜨리지 않는다. */
+  glances(): Side[] {
+    const { look } = this;
+    const seen = new Set(this.tapped);
+    if (look) seen.add(look);
+    this.tapped.clear();
+    return [...seen];
   }
 }

@@ -1,22 +1,21 @@
-/** 처음 화면, Esc로 멈춘 화면, 시험 코스를 다 달린 뒤의 화면 */
+/** 처음 화면과 Esc로 멈춘 화면, 채점 기준 */
 import { spaced } from '../course/course';
+import { criteria } from './criteria';
 import { button, el, find } from './dom';
-import { meters } from './navi';
+import { MODES, type Mode } from './mode';
 import type { Picture } from './quality';
 
-export type Page = 'start' | 'pause' | 'done';
+export type Page = 'start' | 'pause';
 
 /** 화면에 적을 것 */
 export interface State {
   page: Page;
   /** 출발 지점의 도로 이름 */
   place: string;
-  /** 달리는 시험 코스의 번호. 자유롭게 달리는 중이면 빈 글자 */
-  course: string;
+  /** 달리는 시험 코스의 번호와 방법, 지금까지의 점수. 자유롭게 달리는 중이면 null */
+  exam: { number: string; mode: Mode; score: string } | null;
   /** 정해 둔 목적지 이름. 없으면 빈 글자 */
   goal: string;
-  /** 출발한 뒤 달린 거리(m)와 시간(초) */
-  trip: { distance: number; seconds: number };
   /** 먼저 알릴 말 */
   note?: string;
 }
@@ -26,10 +25,12 @@ export interface MenuActions {
   resume: () => void;
   /** 목적지 없이 달리기 */
   free: () => void;
-  /** 시험 코스 고르기 */
-  course: () => void;
+  /** 연습이나 실전을 할 시험 코스 고르기 */
+  course: (mode: Mode) => void;
   /** 출발 지점으로 돌아가 처음부터 */
   restart: () => void;
+  /** 시험을 그만두고 결과 보기 */
+  stop: () => void;
   /** 지금 자리에서 가까운 도로로 옮기기 */
   rescue: () => void;
   /** 출발 지점 고르기 */
@@ -72,12 +73,7 @@ const KEYS: [string[], string][] = [
   [['Esc'], '일시정지'],
 ];
 
-const TITLES: Record<Page, string> = { start: '우리 동네 도로주행', pause: '잠시 멈춤', done: '코스를 끝까지 달렸어요' };
-
-const lasted = (seconds: number): string => {
-  const s = Math.round(seconds);
-  return s < 60 ? `${s}초` : `${Math.floor(s / 60)}분 ${s % 60}초`;
-};
+const TITLES: Record<Page, string> = { start: '우리 동네 도로주행', pause: '잠시 멈춤' };
 
 /** 손가락으로만 만지는 기기인지. 키보드가 없으면 운전할 수 없다고 알려 준다. */
 const touchOnly = (): boolean => window.matchMedia('(hover: none) and (pointer: coarse)').matches;
@@ -87,6 +83,8 @@ const keyList = (): HTMLElement =>
 
 export class Menu {
   private readonly root = find('#menu');
+  /** 채점 기준을 보고 있으면 돌아갈 화면 */
+  private under: State | null = null;
 
   constructor(private readonly actions: MenuActions) {}
 
@@ -95,44 +93,86 @@ export class Menu {
   }
 
   show(state: State): void {
-    const { page, place, course, goal, trip, note = '' } = state;
-    const [first, ...others] = this.buttons(state);
+    const { page, place, exam, goal, note = '' } = state;
+    const others = this.buttons(state);
+    // 시험 코스를 달리는 두 가지 방법이나, 계속하기
+    const first = page === 'start' ? this.modes() : [others.shift()!];
     const line = (title: string, text: string) => el('p', { className: 'place' }, title, el('b', {}, text));
+    this.under = null;
     this.root.replaceChildren(
       el(
         'div',
         { className: 'card' },
         el('h1', {}, TITLES[page]),
         page === 'start' && line('출발 지점: ', place),
-        page !== 'start' && course !== '' && line('시험 코스: ', spaced(course)),
-        page === 'pause' && !course && goal !== '' && line('목적지: ', goal),
-        page === 'done' && line('달린 거리: ', meters(trip.distance)),
-        page === 'done' && line('걸린 시간: ', lasted(trip.seconds)),
+        exam && line(`${MODES[exam.mode].name} 코스: `, spaced(exam.number)),
+        exam && exam.score !== '' && line('지금 점수: ', exam.score),
+        !exam && page === 'pause' && goal !== '' && line('목적지: ', goal),
         ...[note, this.actions.advice].filter(Boolean).map((text) => el('p', { className: 'note' }, text)),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
-        el('div', { className: others.length % 2 ? 'buttons' : 'buttons pairs' }, first, ...others),
-        ...(page === 'done' ? [] : [this.pictures(), this.voices(), keyList()]),
+        el('div', { className: others.length % 2 ? 'buttons' : 'buttons pairs' }, ...first, ...others),
+        this.pictures(),
+        this.voices(),
+        keyList(),
       ),
     );
     this.root.hidden = false;
-    first.focus();
+    this.root.scrollTop = 0;
+    first[0].focus();
   }
 
-  private buttons({ page, course, goal }: State): HTMLButtonElement[] {
+  /** 채점 기준을 보인다. */
+  private explain(state: State): void {
+    const close = button('돌아가기', () => this.back());
+    this.under = state;
+    this.root.replaceChildren(el('div', { className: 'card wide' }, el('div', { className: 'title' }, el('h1', {}, '채점 기준'), close), criteria()));
+    this.root.scrollTop = 0;
+    close.focus();
+  }
+
+  /** 채점 기준을 보고 있었으면 앞의 화면으로 돌아가고 true */
+  back(): boolean {
+    if (!this.under) return false;
+    this.show(this.under);
+    return true;
+  }
+
+  /** 연습과 실전 */
+  private modes(): HTMLButtonElement[] {
+    return (['practice', 'real'] as const).map((mode) => {
+      const choice = button('', () => this.actions.course(mode), 'mode');
+      choice.append(el('b', {}, MODES[mode].name), el('span', {}, MODES[mode].about));
+      return choice;
+    });
+  }
+
+  private buttons(state: State): HTMLButtonElement[] {
+    const { page, exam, goal } = state;
     const { actions } = this;
     const home = button('처음 화면으로', actions.home);
+    const rules = button('채점 기준', () => this.explain(state));
     if (page === 'start') {
       return [
-        button('시험 코스로 달리기', actions.course, 'main'),
         button('자유롭게 달리기', actions.free),
         button('목적지 정하고 달리기', actions.goal),
         button('출발 지점 바꾸기', actions.pick),
+        rules,
       ];
     }
-    if (page === 'done') return [button('새 코스로 달리기', actions.course, 'main'), button('같은 코스 다시 달리기', actions.restart), home];
     const resume = button('계속하기', actions.resume, 'main');
     const rescue = button('가까운 도로로 옮기기', actions.rescue);
-    if (course) return [resume, rescue, button('코스 처음부터 다시', actions.restart), button('다른 코스 고르기', actions.course), home];
+    if (exam) {
+      return [
+        resume,
+        // 실전에서는 차를 옮길 수 없다.
+        ...(exam.mode === 'practice' ? [rescue] : []),
+        button('여기서 끝내고 결과 보기', actions.stop),
+        button('코스 처음부터 다시', actions.restart),
+        button('다른 코스 고르기', () => actions.course(exam.mode)),
+        rules,
+        home,
+      ];
+    }
     return [
       resume,
       button(goal ? '목적지 바꾸기' : '목적지 고르기', actions.goal),
@@ -176,5 +216,6 @@ export class Menu {
   hide(): void {
     this.root.hidden = true;
     this.root.replaceChildren();
+    this.under = null;
   }
 }

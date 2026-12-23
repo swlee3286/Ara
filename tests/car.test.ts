@@ -180,6 +180,12 @@ describe('키보드', () => {
     expect(keys.look).toBeNull();
     send('keyup', 'KeyQ');
     expect(keys.look).toBe('right');
+    // 화면이 바뀌기 전에 눌렀다 뗀 것도 본 것으로 친다.
+    expect(keys.glances()).toEqual(['left', 'right']);
+    expect(keys.glances()).toEqual(['right']);
+    send('keyup', 'KeyE');
+    expect(keys.glances()).toEqual([]);
+    send('keydown', 'KeyE');
     for (const code of ['KeyZ', 'KeyC', 'Digit1', 'Digit2', 'Digit3', 'Digit4', 'Space', 'KeyB', 'Enter', 'Escape']) send('keydown', code);
     expect(pressed).toEqual([
       { do: 'signal', side: 'left' },

@@ -1,8 +1,10 @@
-/** 운전하는 동안 화면에 겹쳐 보이는 글자: 도로 이름, 제한속도, 다음에 할 일, 안내 자막, 출발 준비 순서, 짧은 알림 */
-import type { Bump, Car, Refusal } from '../car/car';
+/** 운전하는 동안 화면에 겹쳐 보이는 글자: 도로 이름, 제한속도, 점수, 다음에 할 일, 감점한 까닭, 안내 자막, 출발 준비 순서, 짧은 알림 */
+import type { Bump, Car, Refusal, Side } from '../car/car';
 import { SHORT, type Guide } from '../course/guide';
 import type { Step } from '../course/route';
 import type { TurnKind } from '../map/types';
+import { isFail, nameOf } from '../scoring/items';
+import type { Note } from '../scoring/judge';
 import { el, find } from './dom';
 import { icon, ICONS, LANE_ICONS } from './icons';
 import { meters, placeOf, toGo } from './navi';
@@ -10,17 +12,33 @@ import { meters, placeOf, toGo } from './navi';
 interface Task {
   keys: string[];
   text: string;
-  done: (car: Car) => boolean;
+  /** seen은 출발하기 전에 살핀 쪽 */
+  done: (car: Car, seen: ReadonlySet<Side>) => boolean;
 }
 
+/** 이만큼(m) 가면 출발한 것으로 보고 할 일을 지운다. 켜 둔 방향지시등을 끄라는 말은 far까지 남긴다. */
+const GONE = { near: 6, far: 80 };
+
 /** 출발하기까지 할 일. 위에서부터 하나씩 끝낸다. */
-const READY: Task[] = [
+const [BELT, ENGINE, GEAR, PARKING, GO]: Task[] = [
   { keys: ['B'], text: '안전벨트 매기', done: (car) => car.belt },
   { keys: ['Enter'], text: '시동 걸기', done: (car) => car.engine },
   { keys: ['↓', '4'], text: '브레이크를 밟은 채 기어를 D로', done: (car) => car.gear === 'D' || car.gear === 'R' },
   { keys: ['Space'], text: '주차 브레이크 풀기', done: (car) => !car.parking },
-  { keys: ['↑'], text: '출발!', done: (car) => car.distance > 6 },
+  { keys: ['↑'], text: '출발!', done: (car) => car.distance > GONE.near },
 ];
+const READY = [BELT, ENGINE, GEAR, PARKING, GO];
+/** 시험 코스에서는 신호를 켜고 양쪽을 살핀 다음에 출발한다. */
+const EXAM: Task[] = [
+  BELT,
+  ENGINE,
+  GEAR,
+  { keys: ['Z'], text: '왼쪽 방향지시등 켜기', done: (car) => car.signal === 'left' },
+  { keys: ['Q', 'E'], text: '왼쪽과 오른쪽 살피기', done: (_, seen) => seen.size > 1 },
+  PARKING,
+  GO,
+];
+const OFF: Task[] = [{ keys: ['Z'], text: '방향지시등 끄기', done: (car) => car.signal !== 'left' || car.distance > GONE.far }];
 
 /** 시험 코스의 도착 지점에서 할 일 */
 const FINISH: Task[] = [
@@ -37,10 +55,19 @@ const REFUSALS: Record<Refusal, string> = {
   gear: '기어가 P나 N에 있어야 시동이 걸려요.',
 };
 
+/** 할 일 목록. plain은 출발할 때만, exam은 시험 코스의 처음과 끝에, none은 보이지 않는다. */
+export type List = 'plain' | 'exam' | 'none';
+
+/** 감점한 까닭을 한 번에 이만큼까지, 이만큼(초) 동안 보여 준다. */
+const NOTES = { count: 3, seconds: 8 };
+
 export class Hud {
   private readonly root = find('#hud');
   private readonly road = find('#road');
   private readonly limit = find('#limit');
+  private readonly lower = find('#lower');
+  private readonly points = find('#score');
+  private readonly notes = find('#notes');
   private readonly card = find('#guide');
   private readonly line = find('#caption');
   private readonly ready = find('#ready');
@@ -49,9 +76,53 @@ export class Hud {
   private lineUntil = 0;
   private shown = '';
   private guided = '';
+  private lowered = '';
+  private list: List = 'plain';
+  /** 떠 있는 감점 카드를 언제 지울지(신호 시계로 잰다). 새것부터 */
+  private ends: number[] = [];
 
   show(on: boolean): void {
     this.root.hidden = !on;
+  }
+
+  /** 새로 출발한다. */
+  begin(list: List): void {
+    this.list = list;
+    this.shown = '';
+    this.ends = [];
+    this.notes.replaceChildren();
+  }
+
+  /** 점수. 채점하지 않으면 빈 글자 */
+  score(text: string, failed = false): void {
+    if (this.points.textContent !== text) this.points.textContent = text;
+    this.points.classList.toggle('on', text !== '');
+    this.points.classList.toggle('fail', failed);
+  }
+
+  /** 감점이나 실격과 그 까닭을 잠시 보여 준다. */
+  mark({ id, points, why }: Note, time: number): void {
+    const fail = isFail(id);
+    this.notes.prepend(
+      el(
+        'li',
+        { className: fail ? 'fail' : '' },
+        el('b', {}, fail ? '실격' : `−${points}`),
+        el('p', {}, el('strong', {}, nameOf(id)), why, fail && el('small', {}, '진짜 시험은 여기서 끝나요. 연습이니 계속 달리세요.')),
+      ),
+    );
+    this.ends = [time + NOTES.seconds, ...this.ends].slice(0, NOTES.count);
+    this.sweep(time);
+    // 점수가 바뀐 것이 눈에 띄게 한다.
+    this.points.classList.remove('hit');
+    void this.points.offsetWidth;
+    this.points.classList.add('hit');
+  }
+
+  /** 때가 지난 감점 카드를 지운다. */
+  private sweep(time: number): void {
+    while (this.ends.length && this.ends[this.ends.length - 1] < time) this.ends.pop();
+    while (this.notes.children.length > this.ends.length) this.notes.lastElementChild!.remove();
   }
 
   say(text: string, seconds = 3): void {
@@ -79,6 +150,7 @@ export class Hud {
     this.limit.classList.toggle('on', sign !== '');
     this.limit.classList.toggle('over', limit > 0 && kmh > limit + 2);
     this.limit.classList.toggle('school', school);
+    this.foretell(guide);
 
     const lanes = step && step.ways.length > 1 && distance < 350 ? step : null;
     const rest = toGo(guide.left, ' 남음');
@@ -93,6 +165,16 @@ export class Hud {
       ...(lanes ? [laneStrip(lanes)] : []),
       el('p', { className: 'rest' }, el('span', {}, next), rest),
     );
+  }
+
+  /** 앞에서 제한속도가 낮아지는 곳 */
+  private foretell({ lower }: Guide): void {
+    const key = lower ? `${lower.speed}${lower.school}${meters(lower.distance)}` : '';
+    if (key === this.lowered) return;
+    this.lowered = key;
+    this.lower.classList.toggle('on', lower !== null);
+    this.lower.classList.toggle('school', lower?.school ?? false);
+    if (lower) this.lower.replaceChildren(el('b', {}, String(lower.speed)), `${meters(lower.distance)} 앞`);
   }
 
   refuse(why: Refusal): void {
@@ -115,8 +197,8 @@ export class Hud {
     else if (car.parking) this.say('주차 브레이크가 걸려 있어요. Space로 푸세요.');
   }
 
-  /** arrived는 시험 코스의 도착 지점에 닿았는지 */
-  update(car: Car, road: string, arrived: boolean): void {
+  /** arrived는 시험 코스의 도착 지점에 닿았는지, seen은 출발하기 전에 살핀 쪽, time은 신호 시계(초) */
+  update(car: Car, road: string, arrived: boolean, seen: ReadonlySet<Side>, time: number): void {
     if (this.until && performance.now() > this.until) {
       this.until = 0;
       this.toast.classList.remove('on');
@@ -125,14 +207,19 @@ export class Hud {
     if (road && this.road.textContent !== road) this.road.textContent = road;
     this.road.classList.toggle('on', road !== '');
 
-    const tasks = arrived ? FINISH : READY;
-    const done = tasks.map((task) => task.done(car));
+    this.sweep(time);
+
+    const { list } = this;
+    const gone = list === 'exam' && car.distance > GONE.near;
+    const tasks = arrived ? FINISH : gone ? OFF : list === 'exam' ? EXAM : READY;
+    const done = tasks.map((task) => task.done(car, seen));
     // 출발하면 사라지고, 도착한 뒤에는 끝까지 남는다.
-    const over = !arrived && done[done.length - 1];
-    const key = `${arrived}${over}${done}`;
+    const over = list === 'none' || (!arrived && done[done.length - 1]);
+    const key = [arrived, gone, over, done].join();
     if (key === this.shown) return;
     this.shown = key;
     this.ready.classList.toggle('on', !over);
+    this.root.classList.toggle('waiting', list === 'exam' && !gone && !arrived);
     if (over) return;
     const now = done.indexOf(false);
     this.ready.replaceChildren(
