@@ -2,7 +2,7 @@
  * 동네의 빛: 햇빛과 하늘빛, 그림자, 유리에 비치는 풍경, 먼 곳의 뿌연 공기, 색 다듬기.
  * 바깥에 있는 모든 것이 여기의 빛을 함께 쓴다.
  */
-import { DataTexture, LinearFilter, LinearMipmapLinearFilter, RedFormat, RepeatWrapping, ShaderMaterial, Vector3, type IUniform, type ShaderMaterialParameters } from 'three';
+import { DataTexture, LinearFilter, LinearMipmapLinearFilter, Mesh, RedFormat, RepeatWrapping, ShaderMaterial, Vector3, type IUniform, type Object3D, type ShaderMaterialParameters } from 'three';
 import { PAINT } from './mesh';
 import { random } from './random';
 import type { Pt } from './types';
@@ -62,26 +62,46 @@ float sunlit(vec3 spot, vec3 n) {
   return mix(uncovered(shadowMap, q, shadowSpot.z), 1.0, smoothstep(REACH * 0.84, REACH * 0.98, d));
 }`;
 
+/** 셈을 덜어 낸 그림(PLAIN)에서 이만큼 떨어진 것은 안개에 다 묻힌다(m). 그보다 먼 것은 그리지 않아도 된다. */
+export const FOG = 620;
+
 /** 해와 하늘의 밝기 */
-export const LIGHTS = /* glsl */ `
+const LIGHTS = /* glsl */ `
 const vec3 SUN_WAY = ${glsl(sunDirection().toArray())};
 const vec3 SUN = ${glsl(BRIGHT.sun)};
 vec3 skylight(vec3 n) {
   return mix(${glsl(BRIGHT.bounce)}, ${glsl(BRIGHT.sky)}, n.z * 0.5 + 0.5);
 }`;
 
-/** 햇빛을 받는 것들이 함께 쓰는 셰이더 조각 */
+/**
+ * 햇빛을 받는 것들이 함께 쓰는 셰이더 조각.
+ * 느린 컴퓨터에서는 PLAIN을 켜서 그림자와 얼룩, 비친 풍경을 셈하지 않고, 먼 곳은 안개로 가린다.
+ */
 export const DAYLIGHT = /* glsl */ `
-${SHADOWS}
 ${LIGHTS}
+const vec3 HAZE = vec3(0.60, 0.73, 0.86);
+#ifdef PLAIN
+float sunlit(vec3 spot, vec3 n) {
+  return 1.0;
+}
+float noise2(vec2 p) {
+  return 0.5;
+}
+#else
+${SHADOWS}
 uniform sampler2D noiseMap;
 uniform sampler2D sceneryMap;
-const vec3 HAZE = vec3(0.60, 0.73, 0.86);
 
 /** 부드러운 얼룩. 1마다 한 번씩 바뀐다. */
 float noise2(vec2 p) {
   return texture2D(noiseMap, p * 0.015625).r;
 }
+/** 유리에 비치는 하늘과 건너편 건물 */
+vec3 mirrored(vec3 way, float blur) {
+  vec2 at = vec2(atan(way.y, way.x) * 0.15915494 + 0.5, asin(clamp(way.z, -1.0, 1.0)) * 0.31830989 + 0.5);
+  return textureLod(sceneryMap, at, blur).rgb;
+}
+#endif
 /**
  * 필름처럼 밝은 곳은 부드럽게 눌러 주고 어두운 곳은 조금 더 깊게 해서 화면에 넣을 값(sRGB)으로 바꾼다.
  * 필름 곡선과 sRGB 변환을 따로 하면 느린 거듭제곱이 세 번 들어서, 둘을 합친 곡선을 1/255 안에서 어림했다.
@@ -94,6 +114,9 @@ vec3 shown(vec3 c) {
 /** 멀수록 하늘빛이 섞인다. */
 vec3 air(vec3 c, vec3 spot) {
   vec3 way = spot - cameraPosition;
+#ifdef PLAIN
+  return mix(c, HAZE, min(1.0, dot(way, way) * ${(1 / FOG ** 2).toExponential(4)}));
+#else
   float d = length(way);
   float s = max(dot(way, SUN_WAY) / d, 0.0);
   s *= s * s;
@@ -101,12 +124,20 @@ vec3 air(vec3 c, vec3 spot) {
   float km = d * 0.001;
   float clear = (1.0 - 0.0996 * km) / (1.0 + km * (0.2004 + km * (0.1183 + km * 0.0154)));
   return mix(HAZE + vec3(0.42, 0.30, 0.14) * s * s, c, clear);
-}
-/** 유리에 비치는 하늘과 건너편 건물 */
-vec3 mirrored(vec3 way, float blur) {
-  vec2 at = vec2(atan(way.y, way.x) * 0.15915494 + 0.5, asin(clamp(way.z, -1.0, 1.0)) * 0.31830989 + 0.5);
-  return textureLod(sceneryMap, at, blur).rgb;
+#endif
 }`;
+
+/** 장면에 있는 모든 겉면을 셈이 적은 것(plain)이나 고운 것으로 바꾼다. 처음 바꿀 때는 셰이더를 새로 만드느라 잠깐 멈칫한다. */
+export function simplify(scene: Object3D, plain: boolean): void {
+  scene.traverse((object) => {
+    if (!(object instanceof Mesh)) return;
+    const skin = object.material as ShaderMaterial;
+    if (!skin.isShaderMaterial || 'PLAIN' in skin.defines === plain) return;
+    if (plain) skin.defines.PLAIN = '';
+    else delete skin.defines.PLAIN;
+    skin.needsUpdate = true;
+  });
+}
 
 /** 빛에 딸린 그림과 값. 모든 재질이 같은 것을 가리킨다. */
 export type Light = Record<'noiseMap' | 'sceneryMap' | 'shadowMap' | 'shadowFrom', IUniform> & { shadowSpot: IUniform<Vector3> };

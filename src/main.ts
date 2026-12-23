@@ -203,6 +203,9 @@ async function main(): Promise<void> {
     get report() {
       return drive.report;
     },
+    get advice() {
+      return drive.advice;
+    },
   });
   const picker = new Picker(map, starts, {
     start(chosen) {

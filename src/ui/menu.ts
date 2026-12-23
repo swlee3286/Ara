@@ -46,6 +46,8 @@ export interface MenuActions {
   picture: Picture;
   /** 얼마나 부드럽게 그리고 있었는지. 아직 달리지 않았으면 빈 글자 */
   readonly report: string;
+  /** 느릴 수밖에 없는 브라우저이면 어떻게 하면 되는지. 괜찮으면 빈 글자 */
+  readonly advice: string;
 }
 
 const PICTURES: [Picture, string][] = [
@@ -53,6 +55,7 @@ const PICTURES: [Picture, string][] = [
   ['high', '높음'],
   ['middle', '보통'],
   ['low', '낮음'],
+  ['least', '최하'],
 ];
 
 const KEYS: [string[], string][] = [
@@ -105,7 +108,7 @@ export class Menu {
         page === 'pause' && !course && goal !== '' && line('목적지: ', goal),
         page === 'done' && line('달린 거리: ', meters(trip.distance)),
         page === 'done' && line('걸린 시간: ', lasted(trip.seconds)),
-        note !== '' && el('p', { className: 'note' }, note),
+        ...[note, this.actions.advice].filter(Boolean).map((text) => el('p', { className: 'note' }, text)),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
         el('div', { className: others.length % 2 ? 'buttons' : 'buttons pairs' }, first, ...others),
         ...(page === 'done' ? [] : [this.pictures(), this.voices(), keyList()]),

@@ -3,6 +3,7 @@
  *
  * 모두 높이가 0인 한 평면이라 깊이로는 앞뒤를 가릴 수 없다. 아래에 깔릴 것부터 차례로 담는다.
  */
+import { meshCells, type Cells } from './cells';
 import { along, grow, slice } from './geom';
 import { SUN } from './light';
 import { sidewalkOf, widthOf } from './marks';
@@ -157,9 +158,10 @@ export function buildGround(map: MapData, beds: StreamBed[]): Ground {
 }
 
 /** 건물 그림자. 겹치는 곳이 두 번 어두워지지 않게 그리는 쪽에서 한 번만 칠한다. */
-export function buildShadows(map: MapData): MeshBuilder {
-  const mesh = new MeshBuilder();
+export function buildShadows(map: MapData): Cells<MeshBuilder> {
+  const cells = meshCells();
   for (const { pts, height } of map.buildings) {
+    const mesh = cells.at(pts[0][0], pts[0][1]);
     const h = Math.min(height, 90);
     const moved = pts.map((p): Pt => [p[0] + SUN[0] * h, p[1] + SUN[1] * h]);
     pts.forEach((a, i) => {
@@ -173,9 +175,10 @@ export function buildShadows(map: MapData): MeshBuilder {
   for (const road of map.roads) {
     const half = widthOf(road, map.laneWidth) / 2 + 1;
     for (const span of road.spans) {
-      if (span.structure !== 'tunnel' || Math.abs(along(road.pts, (span.from + span.to) / 2).p[2]) > 0.02) continue;
-      strip(mesh, slice(road.pts, span.from, span.to), -half, half);
+      const { p } = along(road.pts, (span.from + span.to) / 2);
+      if (span.structure !== 'tunnel' || Math.abs(p[2]) > 0.02) continue;
+      strip(cells.at(p[0], p[1]), slice(road.pts, span.from, span.to), -half, half);
     }
   }
-  return mesh;
+  return cells;
 }

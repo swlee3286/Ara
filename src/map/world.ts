@@ -5,7 +5,6 @@ import {
   EqualStencilFunc,
   IncrementStencilOp,
   Mesh,
-  MeshBasicMaterial,
   NotEqualStencilFunc,
   ReplaceStencilOp,
   Scene,
@@ -15,6 +14,7 @@ import {
   type BufferGeometry,
   type Camera,
   type Material,
+  type Texture,
   type WebGLRenderer,
 } from 'three';
 import { CELL, Cells } from './cells';
@@ -22,22 +22,22 @@ import { Forest } from './forest';
 import { Goalpost, type End } from './goalpost';
 import { SignalLamps } from './lamps';
 import type { Letters } from './letters';
-import { noiseTexture, REACH, SHADED, sunDirection, type Light } from './light';
+import { FOG, noiseTexture, REACH, SHADED, simplify, sunDirection, type Light } from './light';
 import { MeshBuilder, WHITE } from './mesh';
 import { SunShadow } from './shadow';
 import type { Shapes } from './shapes';
 import { Sheet } from './sheet';
-import { casterSkin, farShadeSkin, groundSkin, letterSkin, OVERLAY, stainSkin, wallSkin } from './skin';
+import { casterSkin, farShadeSkin, groundSkin, letterSkin, maskSkin, OVERLAY, stainSkin, wallSkin } from './skin';
 import { bakeScenery, bakeSky, makeFarHills, makeSky } from './sky';
-import { paintTextures } from './textures';
+import { paintTextures, sharpen } from './textures';
 import type { Writing } from './writing';
 
 /** 종류마다 그리는 거리(m) */
-const RANGE = { cells: 1750, hills: 4200, small: 340, boards: 700, stains: 260, fine: 90, near: 260, far: 800, words: 160 };
+const RANGE = { cells: 1750, hills: 4200, small: 340, boards: 700, shade: 1900, stains: 260, fine: 90, near: 260, far: 800, words: 160 };
 /** 이보다 작은 글자(m)는 아주 가까울 때만 그린다. */
 const FINE = 0.24;
-/** 거울에는 이보다 먼 구역을 그리지 않는다. */
-const MIRROR_RANGE = 620;
+/** 거울에는 이보다 먼 구역을 그리지 않는다. 뒤의 것은 셈을 덜어 낸 그림에서 쓴다. */
+const MIRROR_RANGE = { full: 620, plain: 220 };
 /** 그림자를 만드는 자리의 가운데를 차보다 이만큼 앞에 두고, 이만큼 옮겨 가면 새로 만든다. */
 const AHEAD = 50;
 const STRIDE = 12;
@@ -84,6 +84,8 @@ interface Part {
   x: number;
   y: number;
   range: number;
+  /** 셈을 덜어 낸 그림에서는 빼는 것인지 */
+  extra: boolean;
   /** 지금 자리에서 보이는지, 거울에도 보이는지 */
   seen: boolean;
   close: boolean;
@@ -97,6 +99,8 @@ export interface Detail {
   leaves: number;
   /** 그림자 지도 한 변의 칸 수 */
   shadow: number;
+  /** 셈을 덜어 낸 그림. 그림자 지도를 만들지 않고 먼 곳은 안개로 가린다. */
+  plain: boolean;
 }
 
 export class World {
@@ -109,15 +113,19 @@ export class World {
   private readonly goalpost: Goalpost;
   private readonly sky: Mesh;
   private readonly floor: Mesh;
+  private readonly horizon: Mesh;
   private readonly spot = { x: Infinity, y: Infinity };
+  /** 비스듬히 볼 일이 많은 무늬 */
+  private readonly patterns: Texture[];
   private readonly shadow: SunShadow;
-  private detail: Detail = { range: 1, leaves: 1, shadow: 4096 };
+  private detail: Detail = { range: 1, leaves: 1, shadow: 4096, plain: false };
 
   constructor(
     private readonly renderer: WebGLRenderer,
     shapes: Shapes,
     letters: Letters,
-    anisotropy: number,
+    /** 비스듬히 본 무늬를 또렷하게 하는 정도 */
+    private readonly sharp: number,
   ) {
     const { scene } = this;
     scene.matrixAutoUpdate = false;
@@ -131,14 +139,15 @@ export class World {
       shadowFrom: shadow.from,
       shadowSpot: { value: new Vector3(Infinity, Infinity, 1 / shadow.density) },
     });
-    const textures = paintTextures(anisotropy);
+    const textures = paintTextures(sharp);
+    this.patterns = [textures.ground, textures.wall, letters.texture];
 
     const solid = wallSkin(light, textures);
     const back = casterSkin();
     for (const [cells, range] of [[shapes.cells, RANGE.cells], [shapes.hills, RANGE.hills], [shapes.small, RANGE.small], [shapes.boards, RANGE.boards]] as const) {
-      this.addCells(cells, solid, range, ORDER.solid, (geometry) => shadow.add(new Mesh(geometry, back)));
+      this.addCells(cells, solid, range, ORDER.solid, { use: (geometry) => shadow.add(new Mesh(geometry, back)) });
     }
-    this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains);
+    this.addCells(shapes.stains, stainSkin(onLand), RANGE.stains, ORDER.stains, { extra: true });
     const ink = (rest = {}) => letterSkin(light, letters.texture, letters.size, rest);
     const text = ink();
     this.addWritings(shapes.writings, letters, { text, words: ink({ ...OVERLAY, ...onLand }) });
@@ -148,18 +157,17 @@ export class World {
     scene.add(board, words);
     shadow.add(caster);
 
-    this.forest = new Forest(renderer, light, shapes.plants, anisotropy, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
+    this.forest = new Forest(renderer, light, shapes.plants, sharp, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
     scene.add(...this.forest.meshes);
 
     this.sheet = new Sheet(shapes.ground);
     const bare = { stencilWrite: true, stencilRef: 0, stencilFuncMask: MARK.bare, stencilFunc: NotEqualStencilFunc, stencilWriteMask: MARK.bare, stencilZPass: ZeroStencilOp };
     this.put(this.sheet.geometry, groundSkin(light, textures, { ...bare, depthTest: false, depthWrite: false }), ORDER.ground);
-    this.put(shapes.shadows.build(), farShadeSkin(light, tint, onceOnLand), ORDER.shade);
+    this.addCells(shapes.shadows, farShadeSkin(light, tint, onceOnLand), RANGE.shade, ORDER.shade);
     this.put(
       shapes.openings.build(),
-      new MeshBasicMaterial({
-        colorWrite: false,
+      maskSkin({
         depthTest: false,
         depthWrite: false,
         stencilWrite: true,
@@ -173,8 +181,7 @@ export class World {
     // 건물에 가리지 않은 땅을 찾아 표시한다. 파인 곳에서는 안이 들여다보여야 하므로 뺀다.
     this.floor = this.put(
       floorShape(),
-      new MeshBasicMaterial({
-        colorWrite: false,
+      maskSkin({
         stencilWrite: true,
         stencilRef: MARK.hole | MARK.land | MARK.bare,
         stencilFuncMask: MARK.hole,
@@ -187,11 +194,11 @@ export class World {
     this.lamps = new SignalLamps(shapes.signals, shapes.heads, shapes.walkHeads, light);
     this.lamps.mesh.renderOrder = ORDER.lamps;
     scene.add(this.lamps.mesh);
-    const hills = makeFarHills(light);
-    hills.renderOrder = ORDER.hills;
+    this.horizon = makeFarHills(light);
+    this.horizon.renderOrder = ORDER.hills;
     this.sky = makeSky(light, bakeSky(renderer));
     this.sky.renderOrder = ORDER.sky;
-    scene.add(hills, this.sky);
+    scene.add(this.horizon, this.sky);
     // 거의 모든 것이 제자리에 있으니 위치 계산은 한 번만 한다.
     scene.updateMatrixWorld(true);
     scene.matrixWorldAutoUpdate = false;
@@ -207,21 +214,21 @@ export class World {
   }
 
   /** 구역마다 나눠 담은 것. 먼 구역은 그리지 않는다. */
-  private addCells(cells: Cells<MeshBuilder>, material: Material, range: number, order: number, use?: (geometry: BufferGeometry) => void): void {
+  private addCells(cells: Cells<MeshBuilder>, material: Material, range: number, order: number, { extra = false, use }: { extra?: boolean; use?: (geometry: BufferGeometry) => void } = {}): void {
     for (const { x, y, value } of cells.map.values()) {
       if (!value.triangles) continue;
       const geometry = value.build();
       use?.(geometry);
-      this.add(new Mesh(geometry, material), x, y, range, order);
+      this.add(new Mesh(geometry, material), x, y, range, order, extra);
     }
   }
 
-  private add(object: Mesh, x: number, y: number, range: number, order: number): void {
+  private add(object: Mesh, x: number, y: number, range: number, order: number, extra = false): void {
     object.renderOrder = order;
     object.matrixAutoUpdate = false;
     object.visible = false;
     this.scene.add(object);
-    this.parts.push({ object, x, y, range, seen: false, close: false });
+    this.parts.push({ object, x, y, range, extra, seen: false, close: false });
   }
 
   /** words는 노면에 쓴 글자의 겉면 */
@@ -245,8 +252,12 @@ export class World {
   tune(detail: Detail): void {
     this.detail = detail;
     this.shadow.density = detail.shadow;
-    this.light.shadowSpot.value.set(Infinity, Infinity, 1 / detail.shadow);
+    // 그림자 지도가 없으면 미리 만들어 둔 그늘이 어디에나 지도록 지도의 자리를 아주 멀리 둔다.
+    this.light.shadowSpot.value.set(detail.plain ? 1e6 : Infinity, 0, 1 / detail.shadow);
     this.spot.x = Infinity;
+    simplify(this.scene, detail.plain);
+    sharpen(this.renderer, this.patterns, detail.plain ? 1 : this.sharp);
+    this.horizon.visible = !detail.plain;
   }
 
   /** 달리다가 처음 보는 구역에서 멈칫하지 않게 모든 것을 그래픽 장치에 미리 올려 둔다. */
@@ -264,7 +275,7 @@ export class World {
   /** 도착하는 자리에 표지를 세운다. 정한 곳이 없으면(null) 치운다. */
   mark(end: End | null): void {
     // 그림자는 다음에 그릴 때 새로 만든다.
-    if (this.goalpost.show(end)) this.light.shadowSpot.value.x = Infinity;
+    if (this.goalpost.show(end) && !this.detail.plain) this.light.shadowSpot.value.x = Infinity;
   }
 
   /** 신호등을 그때의 불빛으로 바꾼다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */
@@ -278,20 +289,21 @@ export class World {
     this.sky.updateMatrixWorld();
     this.floor.position.set(x, y, 0);
     this.floor.updateMatrixWorld();
+    const { range, leaves, plain } = this.detail;
     const [sx, sy] = [x + Math.cos(heading) * AHEAD, y + Math.sin(heading) * AHEAD];
     const middle = this.light.shadowSpot.value;
-    if (!(Math.hypot(sx - middle.x, sy - middle.y) < STRIDE)) {
+    if (!plain && !(Math.hypot(sx - middle.x, sy - middle.y) < STRIDE)) {
       middle.set(sx, sy, middle.z);
       this.forest.arrangeCasters(sx, sy);
       this.shadow.draw(sunDirection(), new Vector3(sx, sy, 0));
     }
     if (Math.hypot(x - this.spot.x, y - this.spot.y) < 8) return;
     Object.assign(this.spot, { x, y });
-    const { range, leaves } = this.detail;
+    const [end, behind] = plain ? [FOG, MIRROR_RANGE.plain] : [Infinity, MIRROR_RANGE.full];
     for (const part of this.parts) {
       const d = Math.hypot(part.x - x, part.y - y) - CELL * 0.7;
-      part.seen = part.object.visible = d < part.range * range;
-      part.close = part.seen && d < MIRROR_RANGE;
+      part.seen = part.object.visible = d < Math.min(end, part.range * range) && !(plain && part.extra);
+      part.close = part.seen && d < behind;
     }
     this.sheet.update(x, y, range);
     this.forest.arrange(x, y, range, leaves);

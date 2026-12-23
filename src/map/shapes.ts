@@ -28,7 +28,7 @@ export interface Shapes {
   walls: Walls;
   ground: Ground;
   /** 건물이 땅에 드리운 그늘. 그림자 지도가 닿지 않는 먼 곳에 쓴다. */
-  shadows: MeshBuilder;
+  shadows: Cells<MeshBuilder>;
   openings: MeshBuilder;
   cells: Cells<MeshBuilder>;
   /** 멀리서는 보이지 않는 것 */

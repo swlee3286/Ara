@@ -2,13 +2,14 @@
  * 운전석 화면. 움직이지 않는 차 안쪽과 바깥쪽, 돌아가는 핸들, 방향지시등 막대, 거울 유리와 계기판을 모은다.
  * 자리는 모두 운전자의 눈을 기준으로 한다(x는 앞, y는 왼쪽, z는 위).
  */
-import { Matrix4, Mesh, MeshBasicMaterial, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
-import type { Light } from '../map/light';
+import { Matrix4, Mesh, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
+import { simplify, type Light } from '../map/light';
 import type { MapData } from '../map/types';
+import type { Detail } from '../map/world';
 import { buildBody } from './body';
 import { buildCabin, CLUSTER, FACE, MIRRORS, SCREEN, stalk, TOWARD, type MirrorName } from './cabin';
 import { Cluster, type Dials } from './cluster';
-import { carSkin, pictureSkin, type CabinLight } from './finish';
+import { carSkin, flatSkin, pictureSkin, type CabinLight } from './finish';
 import { oval, place, roundRect, type Outline } from './model';
 import { Navi } from './navi';
 import { buildWheel } from './wheel';
@@ -77,7 +78,7 @@ export class Cockpit {
       const { at, w, h } = MIRRORS[name];
       const way = name === 'left' ? -1 : 1;
       const spot = place(at, FACE).multiply(new Matrix4().makeTranslation((w / 2 + 0.0055) * way, 0, 0.0072));
-      return this.add(new Mesh(sheet(oval(w * 0.05, h * 0.5, 3), 1, 1), new MeshBasicMaterial({ color: '#ffa21f' })), ORDER.screens, spot);
+      return this.add(new Mesh(sheet(oval(w * 0.05, h * 0.5, 3), 1, 1), flatSkin('#ffa21f')), ORDER.screens, spot);
     };
     this.lamps = { left: lamp('left'), right: lamp('right') };
   }
@@ -90,6 +91,13 @@ export class Cockpit {
     }
     this.scene.add(mesh);
     return mesh;
+  }
+
+  /** 얼마나 자세히 그릴지 바꾼다. */
+  tune({ plain }: Detail): void {
+    simplify(this.scene, plain);
+    this.cabin.dark = plain;
+    this.navi.rate = plain ? 6 : 15;
   }
 
   /** eye는 눈의 자리, body는 차체의 자세. dt는 지난 시간(초) */

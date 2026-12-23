@@ -219,7 +219,13 @@ function pictureSkin(light: Light, { color, bend, extent }: Pictures): Material 
     uniforms: { colorMap: { value: color }, bendMap: { value: bend }, extent: { value: extent } },
     vertexHead: `
       ${PLANTED}
+      #ifdef PLAIN
+      float sunlit(vec3 spot, vec3 n) {
+        return 1.0;
+      }
+      #else
       ${SHADOWS}
+      #endif
       uniform vec2 extent[${TREES.length}];
       varying vec2 vUv;
       varying vec2 vTurn;
@@ -237,8 +243,12 @@ function pictureSkin(light: Light, { color, bend, extent }: Pictures): Material 
     head: `uniform sampler2D colorMap;\nuniform sampler2D bendMap;\nvarying vec2 vUv;\nvarying vec2 vTurn;\nvarying float vLit;\n${LEAFY}`,
     body: `
       vec4 leaf = texture2D(colorMap, vUv);
+      #ifdef PLAIN
+      if (leaf.a < 0.5) discard;
+      #else
       alpha = clamp((leaf.a - 0.5) / max(fwidth(leaf.a), 0.001) + 0.5, 0.0, 1.0);
       if (alpha < 0.1) discard;
+      #endif
       vec3 n = texture2D(bendMap, vUv).xyz * 2.0 - 1.0;
       n = normalize(vec3(vTurn.x * n.x - vTurn.y * n.y, vTurn.y * n.x + vTurn.x * n.y, n.z));
       c = leaf.rgb * vPaint * leafLight(n, vLit);`,

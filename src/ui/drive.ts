@@ -12,6 +12,7 @@ import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
 import { HORIZON } from '../map/sky';
 import { World } from '../map/world';
+import { Board } from './board';
 import { EYE, GAZE } from './cabin';
 import { Cockpit } from './cockpit';
 import { CabinLight } from './finish';
@@ -55,13 +56,14 @@ export class Drive {
   /** 그래픽 장치의 이름 */
   readonly device: string;
   private readonly renderer: WebGLRenderer;
+  private readonly board: Board;
   private readonly world: World;
   private readonly roads: RoadIndex;
   private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
   private readonly hud = new Hud();
   private readonly keys: Keys;
-  private readonly quality = new Quality();
+  private readonly quality = new Quality(() => this.cost());
   private readonly outer = new PerspectiveCamera(60, 1, 0.4, 12000);
   private readonly inner = new PerspectiveCamera(60, 1, 0.04, 9);
   private last = 0;
@@ -102,11 +104,13 @@ export class Drive {
       lost: () => boolean;
     },
   ) {
-    const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
+    const smooth = !this.quality.now.plain;
+    const context = canvas.getContext('webgl2', { alpha: false, antialias: smooth, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
     // 세 점의 값이 모두 같을 때만 flat을 쓰므로 어느 점의 값을 쓰든 같다. 첫 점의 값을 쓰게 해야 윈도우에서 삼각형마다 셈을 더 하지 않는다.
     const flat = context?.getExtension('WEBGL_provoking_vertex') as { provokingVertexWEBGL(mode: number): void; FIRST_VERTEX_CONVENTION_WEBGL: number } | null | undefined;
     flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
     this.renderer = new WebGLRenderer({ canvas, context });
+    this.board = new Board(this.renderer, smooth);
     this.device = deviceOf(this.renderer.getContext());
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);
@@ -183,19 +187,33 @@ export class Drive {
     return this.pace ? `1초에 ${Math.round(1000 / this.pace)}장 · 그림 단계 ${this.quality.step} · ${shortName(this.device)}` : '';
   }
 
-  /** 이 컴퓨터가 한 장 그리는 데 걸리는 시간을 재어 알맞은 단계에서 시작한다. */
-  private tryOut(): void {
+  /** 이 브라우저에서는 느릴 수밖에 없을 때 어떻게 하면 되는지. 괜찮으면 빈 글자 */
+  get advice(): string {
+    return UNAIDED.test(this.device)
+      ? '브라우저가 그래픽 카드를 쓰지 않아 느려요. 브라우저 설정의 "시스템"에서 "그래픽 가속 사용"을 켜고, 브라우저 창을 모두 닫았다가 다시 열어 주세요.'
+      : '';
+  }
+
+  /** 지금 단계로 많아야 count장을 그려 보고 한 장에 걸리는 시간(1000분의 1초)을 잰다. 처음 몇 장은 준비하느라 느릴 수 있어 가장 빠른 것을 쓴다. */
+  private cost(count = 4): number {
     const gl = this.renderer.getContext();
+    // 한 점을 읽어 오면 그리기가 다 끝날 때까지 기다린다.
+    const wait = () => gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+    wait();
     const times: number[] = [];
     const begin = performance.now();
-    while (times.length < 7 && performance.now() - begin < 400) {
+    while (times.length < count && performance.now() - begin < 400) {
       const from = performance.now();
       this.draw();
-      // 한 점을 읽어 오면 그리기가 다 끝날 때까지 기다린다.
-      gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, new Uint8Array(4));
+      wait();
       times.push(performance.now() - from);
     }
-    this.quality.guess(Math.min(...times));
+    return Math.min(...times);
+  }
+
+  /** 이 컴퓨터에 알맞은 단계에서 시작한다. 그래픽 장치를 쓰지 못하면 재어 볼 것도 없이 가장 가벼운 단계로 한다. */
+  private tryOut(): void {
+    this.quality.guess(this.advice ? Infinity : this.cost(7));
     this.resize();
   }
 
@@ -207,9 +225,7 @@ export class Drive {
     if (this.greeted) return;
     this.greeted = true;
     if (!this.guide.goal) this.hud.caption('N을 누르면 네비게이션 목적지를 고를 수 있어요.');
-    if (UNAIDED.test(this.device)) {
-      this.hud.say('그래픽 가속이 꺼져 있어 느려요. 브라우저 설정의 "시스템"에서 "그래픽 가속 사용"을 켜고 다시 열어 주세요.', 9);
-    }
+    if (this.advice) this.hud.say(this.advice, 9);
   }
 
   pause(): void {
@@ -249,7 +265,7 @@ export class Drive {
     const [w, h] = [Math.max(1, window.innerWidth), Math.max(1, window.innerHeight)];
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1) * scale);
     this.renderer.setSize(w, h, false);
-    this.world.tune(detail);
+    for (const part of [this.world, this.mirrors, this.cockpit]) part.tune(detail);
     // 좌우로 보이는 넓이를 지킨다. 창이 아주 좁거나 넓으면 위아래로 보이는 넓이를 지켜 계기판이 잘리지 않게 한다.
     const aspect = w / h;
     const tall = 2 * Math.atan(Math.tan(WIDE / 2) / Math.min(2.05, Math.max(1.45, aspect)));
@@ -339,8 +355,10 @@ export class Drive {
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);
-    renderer.clear();
-    inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
+    this.board.draw(!this.quality.now.plain, () => {
+      renderer.clear();
+      inFront(renderer, this.cockpit.scene, inner, this.world.scene, outer);
+    });
     this.stale = false;
   }
 

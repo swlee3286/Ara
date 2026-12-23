@@ -1,5 +1,5 @@
 /** 벽, 땅, 글자의 겉면 */
-import { BackSide, CustomBlending, DoubleSide, MeshBasicMaterial, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
+import { BackSide, CustomBlending, DoubleSide, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
 import { layerIndex } from './layers';
 import { BRIGHT, daylit, glsl, REACH, sunDirection, type Light } from './light';
 import { LAYER, PAINT } from './mesh';
@@ -26,6 +26,9 @@ export const wallSkin = (light: Light, { wall, relief }: Textures): Material =>
     head: `uniform mediump sampler2DArray layers;\nuniform mediump sampler2DArray reliefs;\n${TILE_HEAD}`,
     body: `
       vec3 n = normalize(vFacing);
+      #ifdef PLAIN
+      c = vPaint * texture(layers, vec3(vTile, vLayer)).rgb * (SUN * max(dot(n, SUN_WAY), 0.0) + skylight(n));
+      #else
       vec4 relief = texture(reliefs, vec3(vTile, vLayer));
       // 같은 무늬가 되풀이되어 보이지 않게 넓은 얼룩을 더한다.
       vec3 paint = vPaint * texture(layers, vec3(vTile, vLayer)).rgb * (0.93 + 0.12 * noise2(vec2(vSpot.x + vSpot.y, vSpot.z) * 0.11));
@@ -47,7 +50,8 @@ export const wallSkin = (light: Light, { wall, relief }: Textures): Material =>
         float strength = mix(vLayer == ${layerIndex('glass')}.0 ? 0.52 : 0.24, 0.95, grazing * grazing * grazing * grazing * grazing) * relief.b;
         c = mix(c, mirrored(way, 0.6), strength);
         c += vec3(1.0, 0.9, 0.72) * pow(max(dot(way, SUN_WAY), 0.0), 700.0) * 14.0 * relief.b;
-      }`,
+      }
+      #endif`,
   });
 
 const up = sunDirection().z;
@@ -70,6 +74,7 @@ export function groundSkin(light: Light, { ground }: Textures, rest: ShaderMater
       else if (vLayer == ${plain}) paint *= 0.70 + 0.24 * smoothstep(0.18, 0.5, noise2(vSpot.xy * 7.0) * 0.6 + noise2(vSpot.xy * 23.0) * 0.4);
       float lit = sunlit(vSpot, vec3(0.0, 0.0, 1.0));
       c = paint * (${glsl(BRIGHT.sun.map((v) => v * up))} * lit + ${glsl(BRIGHT.sky)});
+      #ifndef PLAIN
       if (vLayer == ${asphalt} || vLayer == ${plain}) {
         // 낮게 비껴 보는 아스팔트에는 하늘빛이 옅게 비친다.
         vec3 view = normalize(vSpot - cameraPosition);
@@ -79,7 +84,8 @@ export function groundSkin(light: Light, { ground }: Textures, rest: ShaderMater
         glare *= glare * glare;
         glare *= glare;
         c = mix(c, vec3(0.50, 0.60, 0.72) + vec3(1.0, 0.86, 0.66) * glare * glare * lit * 1.2, grazing * grazing * 0.26);
-      }`,
+      }
+      #endif`,
   });
 }
 
@@ -154,5 +160,14 @@ export const stainSkin = (rest: ShaderMaterialParameters): Material =>
     fragmentShader: 'varying vec3 vPaint;\nvoid main() {\n  gl_FragColor = vec4(vPaint, 1.0);\n}',
   });
 
+/** 색은 칠하지 않고 깊이와 표시(스텐실)만 남기는 겉면 */
+export const maskSkin = (rest: ShaderMaterialParameters): Material =>
+  new ShaderMaterial({
+    colorWrite: false,
+    ...rest,
+    vertexShader: 'void main() {\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    fragmentShader: 'void main() {\n  gl_FragColor = vec4(0.0);\n}',
+  });
+
 /** 그림자 지도에 깊이만 남기는 겉면. 뒷면을 그려야 햇빛 받는 면에 얼룩이 생기지 않는다. */
-export const casterSkin = (): Material => new MeshBasicMaterial({ colorWrite: false, side: BackSide });
+export const casterSkin = (): Material => maskSkin({ side: BackSide });

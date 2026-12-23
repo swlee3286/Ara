@@ -11,8 +11,6 @@ import { ICONS } from './icons';
 
 const W = 800;
 const H = 432;
-/** 1초에 다시 그리는 횟수 */
-const RATE = 15;
 /** 아래쪽 띠의 높이 */
 const BAR = 58;
 /** 이만큼 다가가면 꺾는 곳에 화살표를 그린다(m). */
@@ -93,6 +91,8 @@ export class Navi extends Screen {
   private wait = Infinity;
   private zoom = 1.6;
   private shown = '';
+  /** 1초에 다시 그리는 횟수 */
+  rate = 15;
 
   constructor(private readonly map: MapData) {
     super(W, H);
@@ -133,7 +133,7 @@ export class Navi extends Screen {
   update(car: Where & { speed: number }, guide: Guide, road: string, dt: number, now = false): void {
     this.passed += dt;
     this.wait += dt;
-    if (!now && this.wait < 1 / RATE) return;
+    if (!now && this.wait < 1 / this.rate) return;
     // 서 있을 때는 바뀐 것이 없으면 다시 그리지 않는다.
     const key = [car.x.toFixed(1), car.y.toFixed(1), car.heading.toFixed(3), Math.floor(this.passed / 60), guide.goal?.p, Math.round(guide.progress), guide.limit, road].join();
     const settled = Math.abs(this.aim(car, guide) - this.zoom) < 0.01;

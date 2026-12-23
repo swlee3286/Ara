@@ -1,5 +1,5 @@
 /** 벽, 땅, 지붕 무늬를 그림판(canvas)에 그려 층층이 묶는다. 사진이나 실제 상표는 쓰지 않는다. */
-import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace } from 'three';
+import { DataArrayTexture, LinearFilter, LinearMipmapLinearFilter, RepeatWrapping, SRGBColorSpace, type Texture, type WebGLRenderer } from 'three';
 import { Brush, cloudy, DEEP } from './brush';
 import { GROUND_LAYERS, LAYERS, LAYER_NAMES, ROOMS, type Layer } from './layers';
 import { random, seedOf } from './random';
@@ -433,6 +433,20 @@ export interface Textures {
   wall: DataArrayTexture;
   /** 빨강과 초록은 면이 기운 방향, 파랑은 유리인 정도, 투명도 자리는 유리 번호 */
   relief: DataArrayTexture;
+}
+
+/** 비스듬히 본 무늬를 또렷하게 하는 정도(1이면 하지 않는다)를 바꾼다. 그래픽 장치에 이미 올린 그림은 다시 올리지 않고 그 자리에서 고친다. */
+export function sharpen(renderer: WebGLRenderer, textures: readonly Texture[], level: number): void {
+  const gl = renderer.getContext() as WebGL2RenderingContext;
+  const able = gl.getExtension('EXT_texture_filter_anisotropic');
+  for (const texture of textures) {
+    texture.anisotropy = level;
+    const { __webglTexture: loaded } = renderer.properties.get(texture) as { __webglTexture?: WebGLTexture };
+    if (!able || !loaded) continue;
+    const kind = texture instanceof DataArrayTexture ? gl.TEXTURE_2D_ARRAY : gl.TEXTURE_2D;
+    renderer.state.bindTexture(kind, loaded);
+    gl.texParameterf(kind, able.TEXTURE_MAX_ANISOTROPY_EXT, level);
+  }
 }
 
 export function paintTextures(anisotropy: number): Textures {

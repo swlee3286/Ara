@@ -196,10 +196,11 @@ describe('계기판', () => {
 describe('그림 단계', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
-  const fresh = (saved?: object) => {
+  /** cost는 지금 단계로 한 장 그리는 데 걸리는 시간 */
+  const fresh = (saved?: object, cost?: () => number) => {
     let kept = saved ? JSON.stringify(saved) : null;
     vi.stubGlobal('localStorage', { getItem: () => kept, setItem: (_: string, v: string) => void (kept = v) });
-    return { quality: new Quality(), kept: () => JSON.parse(kept ?? '{}') as { picture?: string; fit?: number } };
+    return { quality: new Quality(cost), kept: () => JSON.parse(kept ?? '{}') as { picture?: string; fit?: number } };
   };
   const run = (quality: Quality, ms: number, frames: number) => {
     for (let i = 0; i < frames; i++) quality.measure(ms);
@@ -231,5 +232,42 @@ describe('그림 단계', () => {
     run(quality, 60, 400);
     expect(quality.now.scale).toBe(1);
     expect(quality.curious).toBe(false);
+  });
+
+  it('최하를 고르면 셈을 덜어 낸 그림이 되고 빨라져도 그대로 둔다', () => {
+    const { quality, kept } = fresh();
+    quality.picture = 'least';
+    run(quality, 16.7, 40 * 40);
+    expect(quality.now.plain).toBe(true);
+    expect(kept().picture).toBe('least');
+    expect(fresh({ picture: 'least' }).quality.now).toEqual(quality.now);
+  });
+
+  it('자동은 아주 느린 컴퓨터에서만 최하까지 내려간다', () => {
+    const { quality } = fresh();
+    // 1초에 다섯 장
+    quality.guess(200 / 0.3);
+    expect(quality.now.plain).toBe(true);
+    // 바로 앞 단계로 1초에 서른 장을 그릴 수 있으면 그대로 둔다.
+    quality.guess(29 / 0.3);
+    expect(quality.now.plain).toBe(false);
+    run(quality, 33, 400);
+    expect(quality.now.plain).toBe(false);
+    run(quality, 50, 60);
+    expect(quality.now.plain).toBe(true);
+  });
+
+  it('최하와 그 앞 단계 사이를 자꾸 오가지 않는다', () => {
+    // 최하에서는 빠른데 한 단계만 올려도 느린 컴퓨터
+    const { quality }: { quality: Quality } = fresh({ picture: 'auto', fit: 5 }, () => (quality.now.plain ? 7 : 40));
+    let changes = 0;
+    for (let frames = 0, plain = true, ms = 0; ms < 120_000; frames++) {
+      const pace = plain ? 16.7 : 40;
+      ms += pace;
+      quality.measure(pace);
+      if (quality.now.plain !== plain) changes++;
+      plain = quality.now.plain;
+    }
+    expect(changes).toBeLessThanOrEqual(6);
   });
 });

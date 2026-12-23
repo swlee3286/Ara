@@ -8,6 +8,7 @@ import {
   AdditiveBlending,
   BufferAttribute,
   BufferGeometry,
+  Color,
   DataTexture,
   DoubleSide,
   HalfFloatType,
@@ -30,7 +31,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { BRIGHT, COMPARE, DAYLIGHT, glsl, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
+import { BRIGHT, COMPARE, DAYLIGHT, glsl, sunDirection, type Light } from '../map/light';
 import { LAYER, PAINT } from '../map/mesh';
 import { random } from '../map/random';
 import { SunShadow } from '../map/shadow';
@@ -113,6 +114,8 @@ export class CabinLight {
   readonly shadow: SunShadow;
   private readonly blank = new MeshBasicMaterial({ colorWrite: false, side: DoubleSide });
   private drawn = '';
+  /** 차 안에 햇빛을 들이지 않으면 그림자도 만들지 않는다. */
+  dark = false;
 
   constructor(private readonly renderer: WebGLRenderer) {
     this.shadow = new SunShadow(renderer, REACH, 2.4, DENSITY);
@@ -133,7 +136,7 @@ export class CabinLight {
     this.ride.carWay.value.setFromMatrix4(new Matrix4().makeRotationFromQuaternion(body));
     this.ride.carSun.value.copy(sunDirection()).applyQuaternion(body.clone().invert());
     const key = `${heading.toFixed(2)},${moved.toFixed(2)}`;
-    if (key === this.drawn) return;
+    if (this.dark || key === this.drawn) return;
     this.drawn = key;
     this.shadow.scene.updateMatrixWorld(true);
     this.shadow.draw(sunDirection().applyAxisAngle(new Vector3(0, 0, 1), -heading), MIDDLE);
@@ -240,7 +243,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
     uniforms: { ...light, ...ride, openMap: { value: baked ? open : null } },
     vertexShader: `
       ${baked ? 'uniform sampler2D openMap;' : ''}
-      ${SHADOWS}
+      ${DAYLIGHT}
       uniform mat3 carWay;
       uniform vec3 carSpot;
       varying vec3 vSpot;
@@ -251,7 +254,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
       varying vec3 vSheen;
       flat varying vec4 vTouch;
       flat varying vec3 vShine;
-      ${LIGHTS}
+      uniform vec3 carSun;
       ${TOUCH}
       ${indoors ? OUTSIDE : ''}
       void main() {
@@ -273,12 +276,22 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         float graze = 1.0 - max(-dot(view, n), 0.0);
         graze *= graze * graze * graze * graze;
         vSheen = (vTouch.w + vShine.x * graze) * ${indoors ? 'mix(vOpen * 0.5, skylight(carWay * way) * 1.3, outside(vSpot, way))' : 'skylight(carWay * way) * 1.3'};
+        #ifdef PLAIN
+        // 햇빛은 창밖의 차체에만 든다. 빛을 여기서 다 셈해 두고 화면 점에서는 색만 칠한다.
+        vec3 sky = ${baked ? 'vOpen' : `skylight(carWay * n) * ${(open as number).toFixed(3)}${indoors ? ' * smoothstep(-0.95, -0.15, vSpot.z)' : ''}`};
+        vPaint = shown(vPaint * (sky${sunny && !indoors ? ' + SUN * max(dot(n, carSun), 0.0)' : ''}) * (vTouch.w > 0.3 ? 0.25 : 1.0) + vSheen);
+        #endif
         gl_Position = projectionMatrix * (viewMatrix * spot);
       }`,
     fragmentShader: `
+      varying vec3 vPaint;
+      #ifdef PLAIN
+      void main() {
+        gl_FragColor = vec4(vPaint, 1.0);
+      }
+      #else
       varying vec3 vSpot;
       varying vec3 vFacing;
-      varying vec3 vPaint;
       varying vec3 vOpen;
       varying float vLit;
       varying vec3 vSheen;
@@ -335,7 +348,17 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
           c += (image * (vTouch.w + vShine.x * graze) + glint) * (metal ? vPaint : vec3(1.0));
         }
         gl_FragColor = vec4(shown(c), 1.0);
-      }`,
+      }
+      #endif`,
+  });
+}
+
+/** 빛을 셈하지 않고 한 가지 색(#rrggbb)으로 칠한다: 켜진 방향지시등 */
+export function flatSkin(hex: string): ShaderMaterial {
+  const { r, g, b } = new Color(hex).convertLinearToSRGB();
+  return new ShaderMaterial({
+    vertexShader: 'void main() {\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    fragmentShader: `void main() {\n  gl_FragColor = vec4(${glsl([r, g, b])}, 1.0);\n}`,
   });
 }
 
