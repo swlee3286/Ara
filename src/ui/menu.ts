@@ -11,6 +11,12 @@ export interface MenuActions {
   rescue: () => void;
   /** 출발 지점 고르기 */
   pick: () => void;
+  /** 네비게이션의 목적지 고르기 */
+  goal: () => void;
+  /** 안내 그만하기 */
+  quit: () => void;
+  /** 안내 음성을 켰는지, 이 컴퓨터에서 소리를 낼 수 있는지 */
+  voice: { on: boolean; readonly able: boolean };
   /** 그림을 얼마나 곱게 그릴지 */
   picture: Picture;
   /** 얼마나 부드럽게 그리고 있었는지. 아직 달리지 않았으면 빈 글자 */
@@ -33,6 +39,8 @@ const KEYS: [string[], string][] = [
   [['Space'], '주차 브레이크'],
   [['B'], '안전벨트'],
   [['Enter'], '시동 켜기 / 끄기'],
+  [['N'], '네비게이션 목적지'],
+  [['M'], '안내 음성 켜기 / 끄기'],
   [['Esc'], '일시정지'],
 ];
 
@@ -48,22 +56,26 @@ export class Menu {
     return !this.root.hidden;
   }
 
-  show(kind: 'start' | 'pause', place: string): void {
-    const { drive, restart, rescue, pick } = this.actions;
+  /** goal은 정해 둔 목적지 이름. 없으면 빈 글자 */
+  show(kind: 'start' | 'pause', place: string, goal: string): void {
+    const { drive, restart, rescue, pick, quit } = this.actions;
     const first = button(kind === 'start' ? '운전 시작' : '계속하기', drive, 'main');
+    const navi = [button(goal ? '목적지 바꾸기' : '네비게이션 목적지 고르기', this.actions.goal), goal && button('안내 그만하기', quit)];
     const list =
       kind === 'start'
-        ? [first, button('출발 지점 바꾸기', pick)]
-        : [first, button('가까운 도로로 옮기기', rescue), button('처음부터 다시', restart), button('출발 지점 바꾸기', pick)];
+        ? [first, ...navi, button('출발 지점 바꾸기', pick)]
+        : [first, ...navi, button('가까운 도로로 옮기기', rescue), button('처음부터 다시', restart), button('출발 지점 바꾸기', pick)];
     this.root.replaceChildren(
       el(
         'div',
         { className: 'card' },
         el('h1', {}, kind === 'start' ? '우리 동네 도로주행' : '잠시 멈춤'),
         kind === 'start' && el('p', { className: 'place' }, '출발 지점: ', el('b', {}, place)),
+        goal !== '' && el('p', { className: 'place' }, '목적지: ', el('b', {}, goal)),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
-        el('div', { className: 'buttons' }, ...list),
+        el('div', { className: 'buttons' }, ...list.filter((b) => b !== '')),
         this.pictures(),
+        this.voices(),
         el(
           'dl',
           {},
@@ -75,18 +87,34 @@ export class Menu {
     first.focus();
   }
 
-  /** 그림 고르기. 자동이면 컴퓨터 빠르기에 맞춘다. */
-  private pictures(): HTMLElement {
-    const choices = PICTURES.map(([picture, text]) => {
+  /** 여럿 가운데 하나를 고르는 줄 */
+  private row<T>(title: string, choices: readonly (readonly [T, string])[], now: () => T, choose: (value: T) => void, note: () => string): HTMLElement {
+    const small = el('small');
+    const buttons = choices.map(([value, text]) => {
       const choice = button(text, () => {
-        this.actions.picture = picture;
+        choose(value);
         mark();
       });
-      return [picture, choice] as const;
+      return [value, choice] as const;
     });
-    const mark = () => choices.forEach(([picture, choice]) => choice.setAttribute('aria-pressed', String(picture === this.actions.picture)));
+    const mark = () => {
+      for (const [value, choice] of buttons) choice.setAttribute('aria-pressed', String(value === now()));
+      small.textContent = note();
+    };
     mark();
-    return el('div', { className: 'pictures' }, el('span', {}, '그림'), el('div', {}, ...choices.map(([, choice]) => choice)), el('small', {}, this.actions.report));
+    return el('div', { className: 'choices' }, el('span', {}, title), el('div', {}, ...buttons.map(([, choice]) => choice)), small);
+  }
+
+  /** 그림 고르기. 자동이면 컴퓨터 빠르기에 맞춘다. */
+  private pictures(): HTMLElement {
+    const { actions } = this;
+    return this.row('그림', PICTURES, () => actions.picture, (picture) => (actions.picture = picture), () => actions.report);
+  }
+
+  private voices(): HTMLElement {
+    const { voice } = this.actions;
+    const note = () => (voice.able ? '' : '이 컴퓨터에는 한국어 목소리가 없어 글자로만 나와요.');
+    return this.row('안내 음성', [[true, '켜기'], [false, '끄기']] as const, () => voice.on, (on) => (voice.on = on), note);
   }
 
   hide(): void {

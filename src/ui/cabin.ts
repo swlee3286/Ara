@@ -20,7 +20,8 @@ export const MIRRORS: Record<MirrorName, { at: Vec; w: number; h: number; round:
   right: { at: [1.12, -0.93, -0.19], w: 0.255, h: 0.16, round: 0.045 },
 };
 export const CLUSTER = { at: [0.618, 0, -0.262] as Vec, w: 0.322, h: 0.107 };
-export const SCREEN = { at: [0.6, -0.385, -0.318] as Vec, w: 0.212, h: 0.118 };
+/** 가운데 화면. 네비게이션 글자를 알아볼 수 있게 큼직하다. */
+export const SCREEN = { at: [0.6, -0.412, -0.276] as Vec, w: 0.276, h: 0.153 };
 
 const TOP: Look = { color: rgb('#41454b'), finish: 'soft' };
 const LOWER: Look = { color: rgb('#a19c93'), finish: 'soft' };
@@ -146,12 +147,12 @@ function binnacle(mesh: MeshBuilder): void {
   pad(mesh, place([0.6, 0, -0.372], [-1, 0, 0.32]), oval(0.19, 0.12, 3), DARK, { depth: 0.12, bevel: 0.02, dome: 0.01 });
 }
 
-/** 가운데 떠 있는 화면. 아직은 꺼져 있다. */
+/** 가운데 떠 있는 화면의 껍데기 */
 function tablet(mesh: MeshBuilder): void {
   const at = place(SCREEN.at, TOWARD);
   pad(mesh, at, roundRect(SCREEN.w, SCREEN.h, 0.012), GLOSS, { depth: 0.014, bevel: 0.0022 });
   pad(mesh, at.clone().multiply(new Matrix4().makeTranslation(0, 0, -0.008)), roundRect(SCREEN.w + 0.003, SCREEN.h + 0.003, 0.0135), METAL, { depth: 0.006, bevel: 0.001 });
-  pad(mesh, at.clone().multiply(new Matrix4().makeTranslation(0, -0.02, -0.013)), roundRect(0.09, 0.05, 0.015), DARK, { depth: 0.06, bevel: 0.004 });
+  pad(mesh, at.clone().multiply(new Matrix4().makeTranslation(0, -0.04, -0.013)), roundRect(0.09, 0.05, 0.015), DARK, { depth: 0.06, bevel: 0.004 });
 }
 
 /** 핸들 뒤의 조작 막대. 왼쪽은 방향지시등이라 따로 움직인다. */

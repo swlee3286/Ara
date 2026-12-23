@@ -2,15 +2,18 @@
 import mapText from '../map.json?raw';
 import type { Pose } from './car/car';
 import { Starts, type Start } from './car/start';
-import type { MapData } from './map/types';
+import type { Goal } from './course/guide';
+import { dist, nearest } from './map/geom';
+import type { MapData, Pt } from './map/types';
 import { buildShapes } from './map/shapes';
 import { find } from './ui/dom';
 import { Drive } from './ui/drive';
 import { Menu } from './ui/menu';
-import { Picker } from './ui/picker';
+import { Picker, type Trip } from './ui/picker';
 
-/** 출발 지점은 이 컴퓨터의 브라우저에만 저장한다. */
+/** 출발 지점과 목적지는 이 컴퓨터의 브라우저에만 저장한다. */
 const SAVED = 'ara.start';
+const SAVED_GOAL = 'ara.goal';
 
 function loadStart(starts: Starts): Start | null {
   try {
@@ -24,6 +27,24 @@ function loadStart(starts: Starts): Start | null {
 function saveStart({ x, y, heading }: Start): void {
   try {
     localStorage.setItem(SAVED, JSON.stringify({ x, y, heading }));
+  } catch {
+    // 저장이 막힌 브라우저에서는 켤 때마다 다시 고른다.
+  }
+}
+
+function loadGoal(): { p: Pt; name: string } | null {
+  try {
+    const { p, name } = JSON.parse(localStorage.getItem(SAVED_GOAL) ?? 'null') as Goal;
+    return Number.isFinite(p[0]) && Number.isFinite(p[1]) ? { p, name: String(name) } : null;
+  } catch {
+    return null;
+  }
+}
+
+function saveGoal(goal: Goal | null): void {
+  try {
+    if (goal) localStorage.setItem(SAVED_GOAL, JSON.stringify({ p: goal.p, name: goal.name }));
+    else localStorage.removeItem(SAVED_GOAL);
   } catch {
     // 저장이 막힌 브라우저에서는 켤 때마다 다시 고른다.
   }
@@ -44,7 +65,7 @@ async function main(): Promise<void> {
   let started = false;
   let drive: Drive;
   try {
-    drive = new Drive(find('#view'), buildShapes(map), () => escape());
+    drive = new Drive(find('#view'), buildShapes(map), { pause: () => escape(), goal: () => seek(), arrive: () => saveGoal(null) });
   } catch (error) {
     console.error(error);
     loading.textContent =
@@ -55,7 +76,7 @@ async function main(): Promise<void> {
   const place = (s: Start): string => map.roads[s.road].name || '이름 없는 길';
   const openMenu = () => {
     mode = 'menu';
-    menu.show(started ? 'pause' : 'start', start ? place(start) : '');
+    menu.show(started ? 'pause' : 'start', start ? place(start) : '', drive.guide.goal?.name ?? '');
   };
   const run = () => {
     mode = 'drive';
@@ -66,6 +87,27 @@ async function main(): Promise<void> {
   const pause = () => {
     drive.pause();
     openMenu();
+  };
+  /** 고른 곳과 가장 가까운, 지금 자리에서 갈 수 있는 도로까지의 길 */
+  const plan = (p: Pt, name: string): Trip | null => {
+    const here = drive.guide.locate(drive.car, 60);
+    if (!here) return null;
+    const open = drive.router.reach(here);
+    const spot = starts.near(p, { only: (l) => open.has(`${l.road}:${l.dir}`) });
+    if (!spot) return null;
+    const road = map.roads[spot.road];
+    const goal: Goal = { road: road.id, s: nearest(road.pts, [spot.x, spot.y]).s, p: [spot.x, spot.y], name: name || road.name || '이름 없는 길' };
+    const route = drive.router.find(here, goal, goal.name);
+    return route && { goal, route, off: dist(p, goal.p) };
+  };
+  /** 목적지를 고르다가 그만두면 돌아갈 곳 */
+  let back = openMenu;
+  const seek = () => {
+    back = mode === 'drive' ? run : openMenu;
+    if (mode === 'drive') drive.pause();
+    mode = 'pick';
+    menu.hide();
+    picker.seek(drive.guide.goal, drive.car);
   };
   const menu = new Menu({
     drive: run,
@@ -80,10 +122,18 @@ async function main(): Promise<void> {
       run();
     },
     pick() {
+      back = openMenu;
       mode = 'pick';
       menu.hide();
       picker.open(start, started ? drive.car : null, true);
     },
+    goal: seek,
+    quit() {
+      drive.head(null);
+      saveGoal(null);
+      openMenu();
+    },
+    voice: drive.voice,
     get picture() {
       return drive.picture;
     },
@@ -94,27 +144,32 @@ async function main(): Promise<void> {
       return drive.report;
     },
   });
-  const picker = new Picker(
-    map,
-    starts,
-    (chosen) => {
+  const picker = new Picker(map, starts, {
+    start(chosen) {
       start = chosen;
       saveStart(chosen);
       picker.close();
       drive.place(chosen);
       run();
     },
-    () => {
+    plan,
+    goal({ goal }) {
       picker.close();
-      openMenu();
+      drive.head(goal);
+      saveGoal(goal);
+      run();
     },
-  );
+    cancel() {
+      picker.close();
+      back();
+    },
+  });
   const escape = () => {
     if (mode === 'drive') pause();
     else if (mode === 'menu' && started) run();
     else if (mode === 'pick' && start) {
       picker.close();
-      openMenu();
+      back();
     }
   };
   // 다른 창으로 옮겨 가면 차가 혼자 굴러가지 않게 멈춘다.
@@ -125,6 +180,9 @@ async function main(): Promise<void> {
   loading.hidden = true;
   if (start) {
     drive.place(start);
+    const saved = loadGoal();
+    const trip = saved && plan(saved.p, saved.name);
+    if (trip) drive.head(trip.goal);
     openMenu();
   } else {
     mode = 'pick';

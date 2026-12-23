@@ -1,10 +1,10 @@
-/** 계기판과 가운데 화면. 속도, 기어, 방향지시등, 경고등, 시각을 그림판에 그려 운전석에 붙인다. */
+/** 계기판. 속도, 기어, 방향지시등, 경고등을 그림판에 그려 운전석에 붙인다. */
 import { CanvasTexture, LinearFilter } from 'three';
 import type { Gear, Side } from '../car/car';
 
 const W = 768;
 const H = 256;
-const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'NanumGothic', sans-serif";
+export const FONT = "'Malgun Gothic', 'Apple SD Gothic Neo', 'Noto Sans KR', 'NanumGothic', sans-serif";
 const GEARS: Gear[] = ['P', 'R', 'N', 'D'];
 
 export interface Dials {
@@ -22,7 +22,7 @@ export interface Dials {
 const COLORS = { back: '#0c1016', line: '#2a333e', ink: '#f4f7fa', dim: '#7c8894', faint: '#39434e', green: '#37e07a', red: '#ff5a4d', blue: '#58b7ff' };
 
 /** 그림판 하나를 차 안 화면으로 쓴다. */
-class Screen {
+export class Screen {
   readonly texture: CanvasTexture;
   protected readonly ctx: CanvasRenderingContext2D;
 
@@ -34,47 +34,6 @@ class Screen {
     this.texture = new CanvasTexture(canvas);
     this.texture.minFilter = LinearFilter;
     this.texture.generateMipmaps = false;
-  }
-}
-
-/** 가운데 화면의 시계. 해가 떠 있는 자리에 맞춰 오후 2시에 시작하고, 운전한 시간만큼 간다. */
-export class Clock extends Screen {
-  private passed = 0;
-  private shown = -1;
-
-  constructor() {
-    super(512, 272);
-    this.advance(0);
-  }
-
-  advance(seconds: number): void {
-    this.passed += seconds;
-    const minutes = Math.floor(this.passed / 60);
-    if (minutes === this.shown) return;
-    this.shown = minutes;
-    const { ctx } = this;
-    const { width: w, height: h } = ctx.canvas;
-    const back = ctx.createLinearGradient(0, 0, w, h);
-    back.addColorStop(0, '#0d1620');
-    back.addColorStop(1, '#16283a');
-    ctx.fillStyle = back;
-    ctx.fillRect(0, 0, w, h);
-    ctx.textBaseline = 'alphabetic';
-    ctx.textAlign = 'left';
-    ctx.fillStyle = '#93a5b6';
-    ctx.font = `700 30px ${FONT}`;
-    ctx.fillText('오후', 44, 76);
-    ctx.fillStyle = COLORS.ink;
-    ctx.font = `400 108px ${FONT}`;
-    ctx.fillText(`${2 + (Math.floor(minutes / 60) % 5)}:${String(minutes % 60).padStart(2, '0')}`, 38, 178);
-    ctx.fillStyle = '#ffc64a';
-    ctx.beginPath();
-    ctx.arc(58, 222, 11, 0, Math.PI * 2);
-    ctx.fill();
-    ctx.fillStyle = '#93a5b6';
-    ctx.font = `700 26px ${FONT}`;
-    ctx.fillText('맑음', 82, 231);
-    this.texture.needsUpdate = true;
   }
 }
 

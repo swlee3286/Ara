@@ -1,7 +1,7 @@
 /** 키보드만 눌러서 차로를 따라가는 로봇. 사람처럼 0.1초마다 한 번씩 누를 키를 정한다. */
 import { Car, steerLimit, WHEELBASE, type Ground, type Pedals } from '../src/car/car';
 import type { Start } from '../src/car/start';
-import { along, bezier, dist, lengthOf, nearest, wrapAngle } from '../src/map/geom';
+import { along, bezier, dist, nearest, lengthOf, wrapAngle } from '../src/map/geom';
 import type { MapData, Pt3, Turn } from '../src/map/types';
 
 const EVERY = 0.1;
@@ -27,6 +27,22 @@ export function routeFrom(map: MapData, start: Start, kinds: Turn['kind'][], len
   return path.filter((p, i) => i === 0 || dist(p, path[i - 1]) > 0.05);
 }
 
+/** 길 위의 한 점을 빨리 찾게 여러 토막으로 잘라 둔다. */
+function pieces(path: Pt3[]): (d: number) => ReturnType<typeof along> {
+  const STEP = 40;
+  const list: { from: number; pts: Pt3[] }[] = [];
+  for (let i = 0, far = 0; i < path.length - 1; i += STEP) {
+    const pts = path.slice(i, i + STEP + 1);
+    list.push({ from: far, pts });
+    far += lengthOf(pts);
+  }
+  return (d) => {
+    let i = 0;
+    while (i < list.length - 1 && list[i + 1].from <= d) i++;
+    return along(list[i].pts, d - list[i].from);
+  };
+}
+
 export interface Trip {
   /** 달린 거리(m)와 걸린 시간(초) */
   distance: number;
@@ -37,11 +53,12 @@ export interface Trip {
   bump: string | null;
 }
 
-/** 길의 끝에 닿거나 부딪히거나 시간이 다 될 때까지 달린다. */
-export function drive(ground: Ground, start: Start, path: Pt3[], top: number, limit = 600): Trip {
+/** 길의 끝에 닿거나 부딪히거나 시간이 다 될 때까지 달린다. 움직일 때마다 watch에 알린다. */
+export function drive(ground: Ground, start: Start, path: Pt3[], top: number, limit = 600, watch: (car: Car, dt: number) => void = () => {}): Trip {
   const car = new Car(ground);
   car.place(start);
   const total = lengthOf(path);
+  const at = pieces(path);
   const pedals: Pedals = { gas: false, brake: true, left: false, right: false };
   car.toggleEngine();
   car.belt = true;
@@ -54,14 +71,14 @@ export function drive(ground: Ground, start: Start, path: Pt3[], top: number, li
     // 지나온 길과 겹치는 곳에서 헷갈리지 않게 바로 앞만 살핀다.
     let best = Infinity;
     for (let q = s; q < s + 4; q += 0.25) {
-      const d = dist(along(path, q).p, [car.x, car.y]);
+      const d = dist(at(q).p, [car.x, car.y]);
       if (d < best) [best, s] = [d, q];
     }
     if (best > trip.off) [trip.off, trip.worst] = [best, `(${Math.round(car.x)}, ${Math.round(car.y)}) ${Math.round(car.speed * 3.6)}km/h`];
 
     // 앞의 한 점을 향해 핸들을 돌린다.
     const ahead = 2.6 + car.speed * 0.55;
-    const goal = along(path, Math.min(total, s + ahead)).p;
+    const goal = at(Math.min(total, s + ahead)).p;
     const angle = wrapAngle(Math.atan2(goal[1] - car.y, goal[0] - car.x) - car.heading);
     const want = Math.atan((2 * WHEELBASE * Math.sin(angle)) / Math.max(ahead, dist(goal, [car.x, car.y])));
     const slack = steerLimit(car.speed) * 0.06;
@@ -71,7 +88,7 @@ export function drive(ground: Ground, start: Start, path: Pt3[], top: number, li
     // 앞의 굽은 정도에 맞춰 빠르기를 정한다.
     let fast = top;
     for (let q = 0; q < 8 + car.speed * 2.6; q += 3) {
-      const [a, b] = [s + q, s + q + 6].map((v) => along(path, Math.min(total, v)).heading);
+      const [a, b] = [s + q, s + q + 6].map((v) => at(Math.min(total, v)).heading);
       const bend = Math.abs(wrapAngle(b - a)) / 6;
       fast = Math.min(fast, Math.sqrt(SWAY / Math.max(bend, 1e-4) + 2 * 1.6 * Math.max(0, q - 3)));
     }
@@ -79,6 +96,7 @@ export function drive(ground: Ground, start: Start, path: Pt3[], top: number, li
     pedals.brake = car.speed > fast + 0.8;
     const bump = car.advance(EVERY, pedals);
     trip.seconds += EVERY;
+    watch(car, EVERY);
     if (bump) {
       trip.bump = `${bump.what} (${Math.round(car.x)}, ${Math.round(car.y)}) ${Math.round(bump.speed * 3.6)}km/h`;
       break;

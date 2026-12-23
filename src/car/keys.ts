@@ -8,6 +8,8 @@ export type Press =
   | { do: 'parking' }
   | { do: 'belt' }
   | { do: 'engine' }
+  | { do: 'goal' }
+  | { do: 'voice' }
   | { do: 'pause' };
 
 type Hold = keyof Pedals | 'lookLeft' | 'lookRight';
@@ -30,6 +32,8 @@ const PRESS: Record<string, Press> = {
   Enter: { do: 'engine' },
   NumpadEnter: { do: 'engine' },
   Escape: { do: 'pause' },
+  KeyN: { do: 'goal' },
+  KeyM: { do: 'voice' },
   ...Object.fromEntries(
     GEARS.flatMap((gear, i) => [`Digit${i + 1}`, `Numpad${i + 1}`].map((code) => [code, { do: 'shift', gear } as Press])),
   ),

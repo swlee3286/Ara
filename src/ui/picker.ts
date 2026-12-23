@@ -1,11 +1,14 @@
-/** 위에서 본 지도에서 출발 지점을 고르는 화면 */
+/** 위에서 본 지도에서 출발 지점이나 네비게이션의 목적지를 고르는 화면 */
 import type { Pose } from '../car/car';
 import type { Start, Starts } from '../car/start';
+import type { Goal } from '../course/guide';
+import type { Route } from '../course/route';
 import { along, centroid, compass, dist } from '../map/geom';
 import { MapPainter } from '../map/plan';
 import type { MapData, Pt } from '../map/types';
 import { View } from '../map/view';
 import { button, el, find } from './dom';
+import { meters } from './navi';
 
 interface Spot {
   name: string;
@@ -34,6 +37,29 @@ function spotsOf(map: MapData): Spot[] {
   return [...spots.values()];
 }
 
+/** 고른 목적지와 거기까지 가는 길 */
+export interface Trip {
+  goal: Goal;
+  route: Route;
+  /** 누른 자리에서 목적지까지의 거리(m). 길이 이어지지 않는 곳을 누르면 멀어진다. */
+  off: number;
+}
+
+export interface PickerActions {
+  /** 출발 지점을 정했을 때 */
+  start: (start: Start) => void;
+  /** 지금 자리에서 그곳까지 가는 길을 찾는다. 갈 수 없으면 null */
+  plan: (p: Pt, name: string) => Trip | null;
+  /** 목적지를 정했을 때 */
+  goal: (trip: Trip) => void;
+  cancel: () => void;
+}
+
+const TITLES = {
+  start: ['어디에서 출발할까요?', '지도에서 도로를 누르세요. 끌면 움직이고 휠로 확대합니다.'],
+  goal: ['어디로 갈까요?', '지도에서 갈 곳을 누르거나 이름으로 찾으세요.'],
+} as const;
+
 const plain = (text: string): string => text.replace(/\s+/g, '').toLowerCase();
 
 export class Picker {
@@ -43,12 +69,17 @@ export class Picker {
   private readonly view: View;
   private readonly arrow = el('div', { className: 'marker start', hidden: true });
   private readonly here = el('div', { className: 'marker here', hidden: true });
+  private readonly flag = el('div', { className: 'flag', hidden: true, textContent: '도착' });
+  private readonly title = el('h1');
+  private readonly hint = el('p');
   private readonly input = el('input', { type: 'search', placeholder: '역, 아파트, 학교, 도로 이름으로 찾기', autocomplete: 'off' });
   private readonly results = el('ul', { className: 'results' });
   private readonly card = el('div', { className: 'chosen' });
   private readonly cancel: HTMLButtonElement;
   private spots: Spot[] | null = null;
+  private mode: keyof typeof TITLES = 'start';
   private start: Start | null = null;
+  private trip: Trip | null = null;
   private car: Pose | null = null;
   private ratio = 1;
   private queued = false;
@@ -56,21 +87,20 @@ export class Picker {
   constructor(
     private readonly map: MapData,
     private readonly starts: Starts,
-    private readonly onPick: (start: Start) => void,
-    onCancel: () => void,
+    private readonly actions: PickerActions,
   ) {
     this.painter = new MapPainter(this.canvas, map);
-    const area = el('div', { className: 'plan' }, this.canvas, this.here, this.arrow);
+    const area = el('div', { className: 'plan' }, this.canvas, this.here, this.arrow, this.flag);
     this.view = new View(this.canvas, [map.bounds[2], map.bounds[3]], () => this.redraw(), (s) => this.choose(this.view.toMap(s)));
-    this.cancel = button('돌아가기', onCancel, 'back');
+    this.cancel = button('돌아가기', () => actions.cancel(), 'back');
     const zoom = (factor: number) => () => this.view.zoomAt([this.view.width / 2, this.view.height / 2], factor);
     this.root.append(
       area,
       el(
         'header',
         {},
-        el('h1', {}, '어디에서 출발할까요?'),
-        el('p', {}, '지도에서 도로를 누르세요. 끌면 움직이고 휠로 확대합니다.'),
+        this.title,
+        this.hint,
         el('div', { className: 'search' }, this.input, this.results),
       ),
       el('div', { className: 'zoom' }, button('+', zoom(1.6)), button('−', zoom(1 / 1.6)), button('전체', () => this.view.showAll())),
@@ -96,28 +126,71 @@ export class Picker {
     return !this.root.hidden;
   }
 
-  /** car가 있으면 지금 자리도 보여 준다. */
-  open(start: Start | null, car: Pose | null, cancellable: boolean): void {
+  private show(mode: keyof typeof TITLES, car: Pose | null, cancellable: boolean): void {
     this.root.hidden = false;
+    this.mode = mode;
     this.car = car;
     this.cancel.hidden = !cancellable;
+    [this.title.textContent, this.hint.textContent] = TITLES[mode];
+    this.input.value = '';
+    this.results.replaceChildren();
+    this.start = this.trip = null;
+  }
+
+  /** 출발 지점을 고른다. car가 있으면 지금 자리도 보여 준다. */
+  open(start: Start | null, car: Pose | null, cancellable: boolean): void {
+    this.show('start', car, cancellable);
     this.set(start);
     const look = car ?? start;
     if (look) requestAnimationFrame(() => this.view.jump({ x: look.x, y: look.y, k: Math.max(1.1, this.view.camera.k) }));
+  }
+
+  /** 목적지를 고른다. 이미 정해 둔 곳이 있으면 거기까지 가는 길부터 보여 준다. */
+  seek(goal: Goal | null, car: Pose): void {
+    this.show('goal', car, true);
+    this.head(goal && this.actions.plan(goal.p, goal.name), goal !== null);
+    requestAnimationFrame(() => (this.trip ? this.view.fit(this.trip.route.path, 130) : this.view.jump({ x: car.x, y: car.y, k: 0.45 })));
+    this.input.focus();
   }
 
   close(): void {
     this.root.hidden = true;
   }
 
-  private choose(p: Pt): void {
+  private choose(p: Pt, name = ''): void {
+    if (this.mode === 'goal') {
+      this.head(this.actions.plan(p, name), true);
+      return;
+    }
     const start = this.starts.near(p);
     if (start) this.set(start);
   }
 
+  /** 목적지와 거기까지 가는 길을 보여 준다. */
+  private head(trip: Trip | null, asked: boolean): void {
+    this.trip = trip;
+    this.painter.route = trip?.route.path ?? null;
+    if (!trip) {
+      this.card.replaceChildren(el('p', {}, asked ? '지금 자리에서 그곳으로 가는 길을 찾지 못했어요.' : '아직 고르지 않았어요.'));
+    } else {
+      const { length, seconds } = trip.route;
+      this.card.replaceChildren(
+        el(
+          'p',
+          {},
+          el('b', {}, trip.goal.name),
+          ` ${meters(length)} · 약 ${Math.max(1, Math.round(seconds / 60))}분`,
+          trip.off > 200 && el('small', {}, '그곳까지는 길이 이어지지 않아 가장 가까운 곳으로 안내해요.'),
+        ),
+        button('안내 시작', () => this.actions.goal(trip), 'main'),
+      );
+    }
+    this.redraw();
+  }
+
   private set(start: Start | null): void {
     this.start = start;
-    this.arrow.hidden = !start;
+    this.painter.route = null;
     if (!start) {
       this.card.replaceChildren(el('p', {}, '아직 고르지 않았어요.'));
     } else {
@@ -127,7 +200,7 @@ export class Picker {
       this.card.replaceChildren(
         el('p', {}, el('b', {}, this.map.roads[start.road].name || '이름 없는 길'), ` ${compass(start.heading)}으로 출발`),
         turn,
-        button('여기서 출발', () => this.onPick(start), 'main'),
+        button('여기서 출발', () => this.actions.start(start), 'main'),
       );
     }
     this.redraw();
@@ -148,8 +221,9 @@ export class Picker {
         const row = button('', () => {
           this.results.replaceChildren();
           this.input.value = spot.name;
-          this.view.flyTo(spot.p, 1.6);
-          this.choose(spot.p);
+          this.choose(spot.p, spot.name);
+          if (this.trip) this.view.fit(this.trip.route.path, 130);
+          else this.view.flyTo(spot.p, 1.6);
         });
         row.append(spot.name, el('small', {}, spot.kind));
         return el('li', {}, row);
@@ -166,6 +240,11 @@ export class Picker {
       this.painter.draw(this.view, this.ratio);
       this.pin(this.arrow, this.start);
       this.pin(this.here, this.car);
+      this.flag.hidden = !this.trip;
+      if (this.trip) {
+        const [x, y] = this.view.toScreen(this.trip.goal.p);
+        this.flag.style.transform = `translate(${x}px, ${y}px) translate(-50%, -100%)`;
+      }
     });
   }
 

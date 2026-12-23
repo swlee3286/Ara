@@ -6,13 +6,16 @@ import { Guide, type Goal } from '../src/course/guide';
 import { Router, type Route } from '../src/course/route';
 import { along, bezier, dist, nearest, wrapAngle } from '../src/map/geom';
 import { random } from '../src/map/random';
-import { RoadIndex } from '../src/map/roads';
+import { buildShapes } from '../src/map/shapes';
+import { Surface } from '../src/car/surface';
 import type { MapData, Pt, Pt3 } from '../src/map/types';
+import { drive } from './robot';
 
 const map: MapData = JSON.parse(readFileSync(new URL('../map.json', import.meta.url), 'utf8'));
 const { roads, lanes, junctions } = map;
 const router = new Router(map);
-const index = new RoadIndex(map);
+const shapes = buildShapes(map);
+const index = shapes.roads;
 const starts = new Starts(map);
 
 const spotOf = (s: Start) => router.spotAt(roads[s.road], nearest(roads[s.road].pts, [s.x, s.y]).s, [s.x, s.y], s.heading);
@@ -131,6 +134,33 @@ describe('안내', () => {
       });
     }
     expect(Math.min(far, near)).toBeGreaterThan(60);
+  });
+
+  it('키보드로 몰아도 길을 놓치지 않고 도착까지 안내한다', () => {
+    const ground = new Surface(shapes.roads, shapes.terrain, shapes.walls);
+    let tried = 0;
+    for (const { a, b, route } of pairs) {
+      if (tried >= 25) break;
+      // 로봇은 한 번에 돌 수 없는 좁은 곳에서 앞뒤로 움직여 돌리지 못한다.
+      if (route.length > 5000 || route.steps.some((s) => s.kind === 'back' || s.kind === 'uturn')) continue;
+      const name = `${label(a)} → ${label(b)}`;
+      const said: string[] = [];
+      let arrived = 0;
+      const guide = new Guide(router, index, (t) => said.push(t), () => arrived++);
+      guide.begin(goalOf(b), a);
+      let wait = 0;
+      const trip = drive(ground, a, route.path, 13, 1200, (car, dt) => {
+        wait += dt;
+        if (wait < 0.2) return;
+        guide.update(car, wait);
+        wait = 0;
+      });
+      expect(trip.bump, name).toBeNull();
+      expect(said.filter((t) => /다시 찾|가는 길이 없/.test(t)), name).toEqual([]);
+      expect(arrived, name).toBe(1);
+      tried++;
+    }
+    expect(tried).toBe(25);
   });
 
   it('다른 길로 벗어나면 30m 안에 새 길을 찾아 다시 안내한다', () => {

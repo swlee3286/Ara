@@ -4,11 +4,13 @@
  */
 import { Matrix4, Mesh, MeshBasicMaterial, Scene, ShapeGeometry, Shape, Vector2, Vector3, type BufferGeometry, type Quaternion, type Texture } from 'three';
 import type { Light } from '../map/light';
+import type { MapData } from '../map/types';
 import { buildBody } from './body';
 import { buildCabin, CLUSTER, FACE, MIRRORS, SCREEN, stalk, TOWARD, type MirrorName } from './cabin';
-import { Clock, Cluster, type Dials } from './cluster';
+import { Cluster, type Dials } from './cluster';
 import { carSkin, pictureSkin, type CabinLight } from './finish';
 import { oval, place, roundRect, type Outline } from './model';
+import { Navi } from './navi';
 import { buildWheel } from './wheel';
 
 /** 앞바퀴가 꺾이는 각도보다 핸들이 몇 배 더 돌아가는지 */
@@ -32,7 +34,7 @@ function sheet(outline: Outline, w: number, h: number, flipped = false): BufferG
 export class Cockpit {
   readonly scene = new Scene();
   private readonly cluster = new Cluster();
-  private readonly clock = new Clock();
+  readonly navi: Navi;
   private readonly wheel: Mesh;
   private readonly shade: Mesh;
   private readonly lever: Mesh;
@@ -43,8 +45,10 @@ export class Cockpit {
     private readonly cabin: CabinLight,
     light: Light,
     mirrors: Record<MirrorName, Texture>,
+    map: MapData,
   ) {
     const { ride } = cabin;
+    this.navi = new Navi(map);
     const inside = buildCabin();
     for (const part of inside) cabin.block(part);
     const skin = carSkin(light, ride, { open: cabin.bake(inside[0]), indoors: true });
@@ -66,7 +70,7 @@ export class Cockpit {
 
     const [w, h] = [SCREEN.w - 0.012, SCREEN.h - 0.012];
     const lift = new Matrix4().makeTranslation(0, 0, 0.0004);
-    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), pictureSkin(this.clock.texture)), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
+    this.add(new Mesh(sheet(roundRect(w, h, 0.007), w, h), pictureSkin(this.navi.texture)), ORDER.screens, place(SCREEN.at, TOWARD).multiply(lift));
 
     // 사이드미러에 달린 방향지시등
     const lamp = (name: 'left' | 'right') => {
@@ -105,6 +109,5 @@ export class Cockpit {
     this.lamps.left.visible = dials.lit === 'left';
     this.lamps.right.visible = dials.lit === 'right';
     this.cluster.show(dials);
-    this.clock.advance(dt);
   }
 }

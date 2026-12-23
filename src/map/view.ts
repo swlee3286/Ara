@@ -84,6 +84,15 @@ export class View {
     this.onChange();
   }
 
+  /** 점들이 모두 보이게 옮긴다. 둘레에 margin만큼(픽셀) 남긴다. */
+  fit(pts: readonly (readonly number[])[], margin: number): void {
+    const xs = pts.map((p) => p[0]);
+    const ys = pts.map((p) => p[1]);
+    const [x0, y0, x1, y1] = [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+    const k = Math.min((this.width - margin * 2) / Math.max(1, x1 - x0), (this.height - margin * 2) / Math.max(1, y1 - y0), 2);
+    this.flyTo([(x0 + x1) / 2, (y0 + y1) / 2], Math.max(0.02, k));
+  }
+
   flyTo(p: Pt, k: number): void {
     this.stop();
     const from = { ...this.camera };

@@ -9,8 +9,15 @@
   <body>
     <canvas id="view" aria-label="운전석에서 본 동네"></canvas>
     <div id="hud" hidden>
-      <div id="road"></div>
-      <ol id="ready"></ol>
+      <div id="top">
+        <div id="road"></div>
+        <div id="limit" aria-label="제한속도"></div>
+      </div>
+      <p id="caption" role="status"></p>
+      <div id="side">
+        <div id="guide"></div>
+        <ol id="ready"></ol>
+      </div>
       <p id="toast" role="status"></p>
     </div>
     <section id="menu" hidden></section>

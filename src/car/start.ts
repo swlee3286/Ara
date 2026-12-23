@@ -34,13 +34,13 @@ export class Starts {
 
   /**
    * p에서 가장 가까운 맨 오른쪽 차로. heading을 주면 그쪽으로 달리는 차로만,
-   * road를 주면 그 도로에서만 찾는다.
+   * road를 주면 그 도로에서만, only를 주면 거기 맞는 차로에서만 찾는다.
    */
-  near(p: Pt, { heading, road }: { heading?: number; road?: number } = {}): Start | null {
+  near(p: Pt, { heading, road, only }: { heading?: number; road?: number; only?: (lane: Lane) => boolean } = {}): Start | null {
     let best: Start | null = null;
     let far = Infinity;
     for (const lane of this.lanes) {
-      if (road !== undefined && lane.road !== road) continue;
+      if ((road !== undefined && lane.road !== road) || (only && !only(lane))) continue;
       const total = lengthOf(lane.pts);
       const n = nearest(lane.pts, p);
       const s = Math.min(total - MARGIN, Math.max(MARGIN, n.s));

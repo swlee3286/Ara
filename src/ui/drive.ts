@@ -3,6 +3,8 @@ import { PerspectiveCamera, Quaternion, Vector3, WebGLRenderer } from 'three';
 import { Car, WHEELBASE, type Pose } from '../car/car';
 import { Keys, type Press } from '../car/keys';
 import { Surface } from '../car/surface';
+import { Guide, type Goal } from '../course/guide';
+import { Router } from '../course/route';
 import { Letters } from '../map/letters';
 import type { RoadIndex } from '../map/roads';
 import type { Shapes } from '../map/shapes';
@@ -14,6 +16,7 @@ import { CabinLight } from './finish';
 import { Hud } from './hud';
 import { aim, inFront, Mirrors } from './mirrors';
 import { Quality, type Picture } from './quality';
+import { Voice } from './voice';
 
 const degrees = Math.PI / 180;
 /** Q, E로 고개를 돌리는 각도 */
@@ -37,6 +40,9 @@ const Z = new Vector3(0, 0, 1);
 
 export class Drive {
   readonly car: Car;
+  readonly router: Router;
+  readonly guide: Guide;
+  readonly voice = new Voice();
   private readonly renderer: WebGLRenderer;
   private readonly world: World;
   private readonly roads: RoadIndex;
@@ -67,8 +73,14 @@ export class Drive {
   constructor(
     private readonly canvas: HTMLCanvasElement,
     shapes: Shapes,
-    /** Esc를 눌렀을 때 */
-    onPause: () => void,
+    on: {
+      /** Esc를 눌렀을 때 */
+      pause: () => void;
+      /** 목적지를 고르려고 할 때 */
+      goal: () => void;
+      /** 목적지에 닿았을 때 */
+      arrive: () => void;
+    },
   ) {
     const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
     this.renderer = new WebGLRenderer({ canvas, context });
@@ -80,9 +92,11 @@ export class Drive {
     this.roads = shapes.roads;
     const cabin = new CabinLight(this.renderer);
     this.mirrors = new Mirrors(this.world.light, cabin.ride);
-    this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures);
+    this.cockpit = new Cockpit(cabin, this.world.light, this.mirrors.textures, shapes.roads.map);
     this.car = new Car(new Surface(shapes.roads, shapes.terrain, shapes.walls));
-    this.keys = new Keys((press) => (press.do === 'pause' ? onPause() : this.press(press)));
+    this.router = new Router(shapes.roads.map);
+    this.guide = new Guide(this.router, shapes.roads, (text) => this.tell(text), on.arrive);
+    this.keys = new Keys((press) => (press.do === 'pause' ? on.pause() : press.do === 'goal' ? on.goal() : this.press(press)));
     this.resize();
     window.addEventListener('resize', () => this.resize());
     // 절전에서 깨어날 때처럼 그래픽 장치가 처음으로 돌아가면, 올려 둔 것이 사라지므로 다시 연다.
@@ -95,7 +109,23 @@ export class Drive {
   place(pose: Pose, ready = false): void {
     this.car.place(pose, ready);
     Object.assign(this, { look: 0, dive: 0, roll: 0, roadAge: 1 });
+    this.guide.moved(this.car);
     this.stale = true;
+  }
+
+  /** 목적지를 정하고 안내를 시작한다. null이면 안내를 그만둔다. 갈 수 없는 곳이면 false */
+  head(goal: Goal | null): boolean {
+    this.stale = true;
+    if (goal) return this.guide.begin(goal, this.car);
+    this.guide.stop();
+    this.voice.hush();
+    return true;
+  }
+
+  /** 안내를 소리와 글자로 알린다. */
+  private tell(text: string): void {
+    this.voice.say(text);
+    this.hud.caption(text);
   }
 
   /** 그림을 얼마나 곱게 그릴지 */
@@ -142,11 +172,12 @@ export class Drive {
 
   pause(): void {
     this.running = this.keys.active = false;
+    this.voice.hush();
     this.keys.release();
     this.hud.show(false);
   }
 
-  private press(press: Exclude<Press, { do: 'pause' }>): void {
+  private press(press: Exclude<Press, { do: 'pause' | 'goal' }>): void {
     const { car, hud } = this;
     switch (press.do) {
       case 'belt':
@@ -158,6 +189,10 @@ export class Drive {
       case 'signal':
         car.toggleSignal(press.side);
         this.blink = 0;
+        return;
+      case 'voice':
+        this.voice.on = !this.voice.on;
+        hud.say(!this.voice.on ? '안내 음성을 껐어요.' : this.voice.able ? '안내 음성을 켰어요.' : '이 컴퓨터에는 한국어 목소리가 없어 글자로만 알려 드려요.');
         return;
       case 'engine':
       case 'shift': {
@@ -173,9 +208,9 @@ export class Drive {
     this.renderer.setPixelRatio(Math.min(1.5, window.devicePixelRatio || 1) * scale);
     this.renderer.setSize(w, h, false);
     this.world.tune(detail);
-    // 창이 넓을 때는 좌우로 보이는 넓이를, 좁을 때는 위아래로 보이는 넓이를 지킨다.
+    // 좌우로 보이는 넓이를 지킨다. 창이 아주 좁거나 넓으면 위아래로 보이는 넓이를 지켜 계기판이 잘리지 않게 한다.
     const aspect = w / h;
-    const tall = 2 * Math.atan(Math.tan(WIDE / 2) / Math.max(1.45, aspect));
+    const tall = 2 * Math.atan(Math.tan(WIDE / 2) / Math.min(2.05, Math.max(1.45, aspect)));
     for (const camera of [this.outer, this.inner]) {
       camera.fov = tall / degrees;
       camera.aspect = aspect;
@@ -221,10 +256,12 @@ export class Drive {
 
     this.roadAge += dt;
     if (this.roadAge > 0.2) {
+      this.guide.update(car, Math.min(1, this.roadAge));
       this.roadAge = 0;
       this.road = this.roadName();
     }
     hud.update(car, this.road);
+    hud.guide(this.guide, car.speed * 3.6);
   }
 
   private roadName(): string {
@@ -250,6 +287,7 @@ export class Drive {
 
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
+    this.cockpit.navi.update(car, this.guide, this.road, this.running ? dt : 0, this.stale);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
     this.world.signal(this.time);
     this.mirrors.draw(renderer, this.world, at, body, this.look, this.stale);

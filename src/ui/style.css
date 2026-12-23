@@ -134,10 +134,18 @@ kbd + kbd {
   pointer-events: none;
 }
 
-#road {
+/* 왼쪽 안내 카드와 오른쪽 룸미러 사이 */
+#top {
   position: absolute;
   top: 14px;
-  left: 50%;
+  left: 45%;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  transform: translateX(-50%);
+}
+
+#road {
   padding: 5px 20px 7px;
   border: 2px solid #fff;
   border-radius: 7px;
@@ -145,7 +153,6 @@ kbd + kbd {
   font-size: 21px;
   font-weight: 700;
   white-space: nowrap;
-  transform: translateX(-50%);
   opacity: 0;
   transition: opacity 0.25s;
 }
@@ -154,10 +161,157 @@ kbd + kbd {
   opacity: 1;
 }
 
-#ready {
+/* 지금 도로의 제한속도. 넘으면 빨갛게 바뀐다. */
+#limit {
+  display: none;
+  place-items: center;
+  width: 48px;
+  height: 48px;
+  border: 6px solid #d8232a;
+  border-radius: 50%;
+  background: #fff;
+  color: #16181b;
+  font-size: 21px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+#limit.on {
+  display: grid;
+}
+
+#limit.school {
+  box-shadow: 0 0 0 4px #f7c51d;
+}
+
+#limit.over {
+  background: #d8232a;
+  color: #fff;
+}
+
+#caption {
+  position: absolute;
+  top: 74px;
+  left: 45%;
+  width: max-content;
+  max-width: min(560px, 33vw, 90vw - 632px);
+  padding: 7px 16px 9px;
+  border-radius: 9px;
+  background: var(--panel);
+  font-size: 17px;
+  text-align: center;
+  text-wrap: balance;
+  transform: translateX(-50%);
+  opacity: 0;
+  transition: opacity 0.25s;
+}
+
+#caption.on {
+  opacity: 1;
+}
+
+#side {
   position: absolute;
   top: 14px;
   left: 14px;
+  display: grid;
+  gap: 10px;
+  justify-items: start;
+}
+
+/* 다음에 할 일 */
+#guide {
+  display: none;
+  width: 292px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+#guide.on {
+  display: block;
+}
+
+#guide svg {
+  fill: none;
+  stroke: #fff;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+#guide .turn {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 14px 11px 10px;
+  background: #0d57c4;
+}
+
+#guide .turn svg {
+  flex: none;
+  width: 62px;
+}
+
+#guide .turn p {
+  font-size: 17px;
+  font-weight: 700;
+  line-height: 1.25;
+}
+
+#guide .turn b {
+  display: block;
+  font-size: 32px;
+  line-height: 1.15;
+}
+
+#guide .lanes {
+  display: flex;
+  gap: 5px;
+  padding: 9px 12px 2px;
+}
+
+#guide .lanes li {
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 40px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+}
+
+#guide .lanes svg {
+  width: 28px;
+  stroke: #7d8894;
+}
+
+#guide .lanes li.on {
+  border-color: transparent;
+  background: #2f7fe0;
+}
+
+#guide .lanes li.on svg {
+  stroke: #fff;
+}
+
+#guide .lanes .dim {
+  stroke: rgba(255, 255, 255, 0.35);
+}
+
+#guide .rest {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 14px 10px;
+  color: var(--muted);
+  font-size: 14px;
+  white-space: nowrap;
+}
+
+#guide .rest span {
+  color: var(--ink);
+}
+
+#ready {
   padding: 12px 16px;
   border-radius: 10px;
   background: var(--panel);
@@ -263,22 +417,26 @@ kbd + kbd {
   font-size: 18px;
 }
 
-.pictures {
+.choices {
   display: flex;
   align-items: center;
   gap: 14px;
-  margin-bottom: 20px;
+  margin-bottom: 12px;
   font-size: 14px;
 }
 
-.pictures > div {
+.choices > span {
+  min-width: 58px;
+}
+
+.choices > div {
   display: flex;
   overflow: hidden;
   border: 1px solid var(--line);
   border-radius: 8px;
 }
 
-.pictures button {
+.choices button {
   padding: 7px 15px 8px;
   border: 0;
   border-radius: 0;
@@ -286,25 +444,25 @@ kbd + kbd {
   font-weight: 400;
 }
 
-.pictures button + button {
+.choices button + button {
   border-left: 1px solid var(--line);
 }
 
-.pictures button:hover {
+.choices button:hover {
   background: rgba(255, 255, 255, 0.12);
 }
 
-.pictures button[aria-pressed='true'] {
+.choices button[aria-pressed='true'] {
   background: #eef2f6;
   color: #1b232c;
   font-weight: 700;
 }
 
-.pictures button:focus-visible {
+.choices button:focus-visible {
   outline-offset: -3px;
 }
 
-.pictures small {
+.choices small {
   margin-left: auto;
   color: var(--muted);
 }
@@ -313,6 +471,7 @@ kbd + kbd {
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 9px 24px;
+  margin-top: 20px;
   padding-top: 18px;
   border-top: 1px solid var(--line);
   font-size: 14px;
@@ -456,6 +615,12 @@ kbd + kbd {
   padding: 0 6px;
 }
 
+.chosen small {
+  display: block;
+  color: var(--muted);
+  font-size: 13px;
+}
+
 .marker {
   position: absolute;
   top: -13px;
@@ -470,6 +635,32 @@ kbd + kbd {
 
 .marker.here {
   background: #1c5fae;
+}
+
+/* 목적지 */
+.flag {
+  position: absolute;
+  top: -9px;
+  left: 0;
+  padding: 4px 10px 5px;
+  border: 2px solid #fff;
+  border-radius: 8px;
+  background: #d8232a;
+  color: #fff;
+  font-size: 14px;
+  font-weight: 700;
+  pointer-events: none;
+}
+
+.flag::after {
+  content: '';
+  position: absolute;
+  top: 100%;
+  left: 50%;
+  border: 9px solid transparent;
+  border-bottom: 0;
+  border-top-color: #d8232a;
+  transform: translateX(-50%);
 }
 
 @media (max-width: 640px) {

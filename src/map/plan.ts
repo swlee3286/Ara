@@ -1,7 +1,7 @@
 /** 위에서 본 지도 그리기 */
 import { along, bezier, centroid, dist, offset, slice } from './geom';
 import { centerOf, laneArrows, paintLines, speedParts, widthOf } from './marks';
-import type { AreaKind, BuildingKind, MapData, Pt, Road, TurnKind } from './types';
+import type { AreaKind, BuildingKind, MapData, Pt, Pt3, Road, TurnKind } from './types';
 import {
   AREA_COLORS,
   BUILDING_COLORS,
@@ -74,6 +74,8 @@ export class MapPainter {
   mode: Mode = 'plain';
   showBuildings = true;
   selection: Selection = {};
+  /** 지도 위에 겹쳐 그릴 갈 길 */
+  route: readonly Pt3[] | null = null;
 
   constructor(
     canvas: HTMLCanvasElement,
@@ -288,6 +290,13 @@ export class MapPainter {
       line(guessed, '#ffffff', Math.max(0.9, 1 / k), [Math.max(3, 3 / k), Math.max(4, 4 / k)]);
     }
     if (k > 1.1) this.drawPaint(k);
+    if (this.route) {
+      const path = new Path2D();
+      trace(path, this.route);
+      ctx.lineCap = 'round';
+      line(path, '#0b469f', Math.max(3.4, 9 / k));
+      line(path, '#2f8bff', Math.max(2.4, 6 / k));
+    }
     ctx.restore();
 
     this.drawSelection(k);

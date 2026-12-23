@@ -91,7 +91,10 @@ export class Guide {
   /** 다음 말 앞에 붙일 말 */
   private opening = '';
   private rest = Infinity;
+  /** 새 길을 다시 찾아보기까지 남은 시간(초) */
   private retry = 0;
+  /** 갈 길이 없다고 이미 말했는지 */
+  private lost = false;
 
   constructor(
     private readonly router: Router,
@@ -101,12 +104,12 @@ export class Guide {
     private readonly onArrive: () => void = () => {},
   ) {}
 
-  /** 목적지를 정한다. 갈 수 없는 곳이면 false */
+  /** 목적지를 정한다. 갈 수 없는 곳이면 하던 안내를 그대로 두고 false */
   begin(goal: Goal, car: Where): boolean {
-    this.stop();
-    const here = this.locate(car);
+    const here = this.locate(car, 60);
     const route = here && this.router.find(here, goal, goal.name);
     if (!route) return false;
+    this.stop();
     this.goal = goal;
     this.take(route, '안내를 시작합니다.');
     this.last = [car.x, car.y];
@@ -115,13 +118,16 @@ export class Guide {
 
   stop(): void {
     this.goal = this.route = this.callee = null;
-    this.progress = this.at = this.miss = 0;
+    this.progress = this.at = this.miss = this.retry = 0;
     this.opening = '';
+    this.lost = false;
   }
 
-  /** 차를 다른 곳으로 옮겼을 때 */
-  moved(): void {
+  /** 차를 다른 곳으로 옮겼을 때. 목적지는 그대로 두고 그 자리에서 다시 시작한다. */
+  moved(car: Where): void {
     this.last = null;
+    this.rest = Infinity;
+    if (this.goal && !this.begin(this.goal, car)) this.stop();
   }
 
   /** 지금 해야 할 일. 교차로를 지나는 동안에는 그 교차로에서 하는 일 */
@@ -150,8 +156,9 @@ export class Guide {
     return { distance: Math.max(0, length - this.progress), seconds: Math.max(0, seconds - done) };
   }
 
-  locate({ x, y, z, heading }: Where): Spot | null {
-    const found = this.roads.at(x, y, z, 0.8);
+  /** 차가 있는 도로. reach를 주면 도로에서 벗어나 있어도 그만큼 떨어진 곳까지 찾는다. */
+  locate({ x, y, z, heading }: Where, reach = 0.8): Spot | null {
+    const found = this.roads.at(x, y, z, 0.8) ?? this.roads.at(x, y, z, reach);
     return found && this.router.spotAt(found.road, found.s, [x, y], heading);
   }
 
@@ -160,15 +167,13 @@ export class Guide {
     const here = this.locate(car);
     const junction = Math.abs(car.z) < 0.5 ? this.roads.junctionAt(car.x, car.y) : null;
     const p: Pt = [car.x, car.y];
-    const gone = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) : Infinity;
+    const gone = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) : 0;
     this.last = p;
     this.rest += dt;
     const entered = here && !junction ? this.watchLimit(this.router.map.roads[here.road], here.s) : false;
     let text = '';
     if (this.route) {
-      // 차를 다른 곳으로 옮겼으면 처음부터 다시 찾는다.
-      if (gone > 60) this.miss = Infinity;
-      else this.follow(here, junction?.id ?? -1, gone);
+      this.follow(here, junction?.id ?? -1, gone);
       this.retry -= dt;
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
       text = this.speak();
@@ -195,12 +200,10 @@ export class Guide {
   private search(here: Spot): void {
     const { goal } = this;
     const route = goal && this.router.find(here, goal, goal.name);
-    if (route) {
-      this.take(route, '경로를 다시 찾았습니다.');
-      return;
-    }
-    this.retry = 8;
-    this.say('여기서는 목적지로 가는 길이 없습니다. 차를 돌리세요.');
+    this.retry = 5;
+    if (route) this.take(route, '경로를 다시 찾았습니다.');
+    else if (!this.lost) this.say('여기서는 목적지로 가는 길이 없습니다. 차를 돌리세요.');
+    this.lost = !route;
   }
 
   /** 차가 길의 어디쯤에 있는지 센다. */
