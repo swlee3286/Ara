@@ -58,14 +58,16 @@ export class Walls {
 
   /** 상자에 닿을 수 있는 벽. 한 벽이 두 번 이상 나올 수 있다. */
   within(x0: number, y0: number, x1: number, y1: number, use: (wall: Wall) => void): void {
-    this.grid.each(x0, y0, x1, y1, use);
+    this.grid.each(x0, y0, x1, y1, (wall) => {
+      if (!wall.end) use(wall);
+    });
   }
 
   /** 땅 위의 한 점 둘레 radius 안에 벽이나 기둥이 없는지 */
   clear(x: number, y: number, radius: number): boolean {
     let free = true;
     this.grid.each(x - radius, y - radius, x + radius, y + radius, (wall) => {
-      if (free && wall.low < 1.6 && wall.high > 0.3 && distToSegment([x, y], wall.a, wall.b) < radius + wall.radius) free = false;
+      if (free && !wall.end && wall.low < 1.6 && wall.high > 0.3 && distToSegment([x, y], wall.a, wall.b) < radius + wall.radius) free = false;
     });
     return free;
   }

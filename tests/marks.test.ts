@@ -131,9 +131,11 @@ describe('어린이보호구역', () => {
     }
   });
 
-  it('노면 글자는 눕혀 쓰고 보호구역과 일시정지 자리에만 있다', () => {
+  it('노면 글자는 눕혀 쓰고 보호구역, 일시정지, 지도가 끝나는 자리에만 있다', () => {
     const texts = paintMarks(new MeshBuilder(), map);
     expect(texts.every((t) => t.flat && t.p[2] === 0)).toBe(true);
-    expect(new Set(texts.map((t) => t.text))).toEqual(new Set(['정지', '어린이', '보호구역', '30']));
+    expect(new Set(texts.map((t) => t.text))).toEqual(new Set(['정지', '어린이', '보호구역', '30', '지도 끝']));
+    const [, , east, north] = map.bounds;
+    for (const { text, p } of texts) if (text === '지도 끝') expect(Math.min(east - Math.abs(p[0]), north - Math.abs(p[1]))).toBeLessThan(60);
   });
 });

@@ -18,6 +18,8 @@ const SOFT = 4;
 const NARROW = 30;
 /** 회전끼리 걸리는지 볼 때 교차로 앞뒤의 차로를 이만큼 함께 살핀다(m). */
 const AROUND = 30;
+/** 나란히 가는 두 길의 가운데 선 사이. 버스 두 대가 스치지 않을 만큼(m) */
+const ABREAST = 3.1;
 /** 지도 끝에서 길 밖으로 더 달려 나가는 길이(m) */
 const BEYOND = 240;
 
@@ -222,8 +224,28 @@ export class Net {
   private makeTurn(turn: Turn): TurnStrip {
     const [a, b] = [this.lane(turn.from), this.lane(turn.to)];
     const limit = Math.min(a.strip.pace(a.strip.length), b.strip.pace(0));
-    const [from, to] = [a.lane.pts, b.lane.pts];
-    return { id: turn.id, turn, junction: this.map.junctions[turn.junction], strip: new Strip(bezier(from[from.length - 1], turn.ctrl, to[0], 24), false, () => limit) };
+    return { id: turn.id, turn, junction: this.map.junctions[turn.junction], strip: new Strip(this.pathOf(turn), false, () => limit) };
+  }
+
+  /** 회전 길. 바깥 차로에서 옆길로 빠지는 길이 옆 차로에서 곧장 가는 길에 너무 붙으면 가운데를 바깥쪽으로 조금 민다. */
+  private pathOf(turn: Turn): Pt3[] {
+    const { lanes } = this.map;
+    const curve = ({ from, to, ctrl }: Turn) => bezier(lanes[from].pts[lanes[from].pts.length - 1], ctrl, lanes[to].pts[0], 24);
+    const path = curve(turn);
+    const own = lanes[turn.from];
+    const inner = turn.kind === 'right' ? this.turnsAt[turn.junction].find(({ kind, from, to }) => kind === 'straight' && to !== turn.to && lanes[from].road === own.road && lanes[from].dir === own.dir && lanes[from].index === own.index - 1) : null;
+    if (!inner) return path;
+    const other = [...curve(inner), ...lanes[inner.to].pts.slice(1)];
+    const last = path.length - 1;
+    const push = path.map(([x, y], i) => {
+      const { s, d } = nearest(other, [x, y]);
+      const { heading } = along(other, s);
+      // 양 끝은 차로에 이어져 있으므로 그대로 둔다.
+      const short = Math.max(0, ABREAST - d) * Math.min(1, (3 * i) / last, (3 * (last - i)) / last);
+      return [Math.sin(heading) * short, -Math.cos(heading) * short];
+    });
+    const even = (i: number, axis: number) => [-2, -1, 0, 1, 2].reduce((sum, k) => sum + (push[i + k]?.[axis] ?? 0), 0) / 5;
+    return path.map(([x, y, z], i) => [x + even(i, 0), y + even(i, 1), z]);
   }
 
   /** 회전 길에 앞뒤 차로를 조금씩 붙인 점들 */

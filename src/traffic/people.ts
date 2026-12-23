@@ -26,6 +26,8 @@ const PAIRS = 0.22;
 /** 사람 몸의 반지름과, 서 있는 차와 두는 틈(m) */
 const BODY = 0.25;
 const SHY = 0.3;
+/** 기둥을 비켜 도는 거리: 이만큼(m) 앞에서부터 몸과 기둥 사이를 이만큼 띄운다. */
+const POST = { near: 1.1, gap: 0.08 };
 /** 차가 이만큼(초) 안에 올 곳으로는 발을 내딛지 않는다. */
 const WARY = 1.7;
 /** 신호 없는 횡단보도에서는 사람들이 이만큼(초) 건너고 나면 이만큼 차를 보내 준다. */
@@ -61,6 +63,8 @@ export class Person {
   /** 건너려는 횡단보도의 이쪽 끝 */
   gate: Gate | null = null;
   slot: Slot | null = null;
+  /** 줄로 가는 길에 선 기둥을 돌아가려고 먼저 들르는 자리 */
+  via: Slot | null = null;
   /** 건너온 거리(연석에서 0)와 옆으로 비낀 거리, 비끼려는 거리 */
   t = 0;
   e = 0;
@@ -97,6 +101,9 @@ interface Hazard {
   sin: number;
   speed: number;
 }
+
+/** 횡단보도 가운데에서 옆으로 이만큼까지만 걷는다. 가장자리에는 멈춘 차의 앞 범퍼가 와 있다. */
+const rimOf = ({ width }: Crossing): number => Math.max(0.3, width / 2 - 0.4);
 
 const hazardOf = (box: Box, speed: number): Hazard => ({ box, speed, cos: Math.cos(box.heading), sin: Math.sin(box.heading) });
 
@@ -230,8 +237,7 @@ export class People implements Walkers {
       const keep = Math.max(0, 1 - Math.min(slid * 3.5, 0.9) * dt / slid);
       person.slip = slid < 0.01 ? [0, 0] : [sx * keep, sy * keep];
     }
-    person.x = P[0] + person.slip[0];
-    person.y = P[1] + person.slip[1];
+    this.around(person, P[0] + person.slip[0], P[1] + person.slip[1]);
 
     const [dx, dy] = [person.x - x, person.y - y];
     const moved = Math.sqrt(dx * dx + dy * dy);
@@ -239,6 +245,23 @@ export class People implements Walkers {
     person.phase = (person.phase + moved / (0.82 * person.tall)) % 1;
     const face = want > 0 && moved > 0.15 * dt ? Math.atan2(dy, dx) : person.mode === 'wait' || person.mode === 'stand' ? this.facing(person) : person.heading;
     person.heading += clamp(wrapAngle(face - person.heading), -4.5 * dt, 4.5 * dt);
+  }
+
+  /** (x, y)로 옮긴다. 걸어가는 길 바로 앞에 기둥이 있으면 옆으로 비켜 돈다. */
+  private around(person: Person, x: number, y: number): void {
+    const { heading, look } = person;
+    const [c, s] = [Math.cos(heading), Math.sin(heading)];
+    let side = 0;
+    this.walls.within(x - POST.near, y - POST.near, x + POST.near, y + POST.near, ({ a, radius, low, high }) => {
+      if (!radius || low > 1.6 || high < 0.3) return;
+      const [dx, dy] = [x - a[0], y - a[1]];
+      const [f, l] = [dx * c + dy * s, dy * c - dx * s];
+      const need = radius + BODY + POST.gap - Math.abs(l);
+      if (Math.abs(f) >= POST.near || need <= 0) return;
+      const shift = (l > 0 || (l === 0 && look % 2) ? 1 : -1) * need * Math.cos((f / POST.near) * (Math.PI / 2)) ** 2;
+      if (Math.abs(shift) > Math.abs(side)) side = shift;
+    });
+    [person.x, person.y] = [x - s * side, y + c * side];
   }
 
   /** 서 있을 때 보는 쪽: 차도. 사람마다 조금씩 다르다. */
@@ -335,7 +358,13 @@ export class People implements Walkers {
     return v;
   }
 
-  /** 함께 걷는 사람 옆에서 나란히 걷고, 좁으면 뒤에서 따라간다. */
+  /** (s, d)를 걷는 사람과 함께 걸을 자리. 나란한 자리이고, 길이 좁으면 바로 뒤이다. */
+  private besideOf(s: number, d: number, way: 1 | -1, lo: number, hi: number): Slot {
+    if (hi - lo <= 0.8) return { s: s - 0.85 * way, d };
+    return { s: s - 0.12 * way, d: clamp(d + (d - 0.6 >= lo - 0.1 ? -0.6 : 0.6), lo, hi) };
+  }
+
+  /** 함께 걷는 사람을 따라간다. */
   private follow(person: Person, lead: Person, dt: number): number {
     // 놓치면 혼자 간다.
     if (Math.abs(lead.x - person.x) + Math.abs(lead.y - person.y) > 6) {
@@ -348,10 +377,7 @@ export class People implements Walkers {
     person.way = lead.way;
     const path = this.walks.path(person.side);
     const at = clamp(Math.round(lead.s / path.step), 0, path.x.length - 1);
-    const [lo, hi] = [path.lo[at], path.hi[at]];
-    const roomy = hi - lo > 0.8;
-    const left = lead.d - 0.6 >= lo - 0.1;
-    const goal = { s: lead.s - (roomy ? 0.12 : 0.85) * lead.way, d: roomy ? clamp(lead.d + (left ? -0.6 : 0.6), lo, hi) : lead.d };
+    const goal = this.besideOf(lead.s, lead.d, lead.way, path.lo[at], path.hi[at]);
     const gap = goal.s - person.s;
     const reach = dt * person.pace * 1.5;
     person.s += clamp(gap, -reach, reach);
@@ -374,16 +400,33 @@ export class People implements Walkers {
     if (!slot) return;
     this.taken.add(slot);
     if (person.side !== gate.side) this.move(person, gate.side);
-    Object.assign(person, { mode: 'line', gate, slot, stuck: 0, pause: 0.2 + this.random() * 1.1 });
+    Object.assign(person, { mode: 'line', gate, slot, via: this.detour(person, slot), stuck: 0, pause: 0.2 + this.random() * 1.1 });
+  }
+
+  /** 줄까지 곧장 가는 길에 기둥이 있으면, 먼저 들러 돌아갈 자리 */
+  private detour({ side, s, d }: Person, to: Slot): Slot | null {
+    const path = this.walks.path(side);
+    const free = (a: Slot, b: Slot) => {
+      const n = Math.ceil(Math.hypot(b.s - a.s, b.d - a.d) / 0.2);
+      for (let i = 1; i <= n; i++) {
+        placeOn(path, a.s + ((b.s - a.s) * i) / n, a.d + ((b.d - a.d) * i) / n, Q);
+        if (!this.walls.clear(Q[0], Q[1], 0.2)) return false;
+      }
+      return true;
+    };
+    if (free({ s, d }, to)) return null;
+    const ways = [to.s, s, (s + to.s) / 2].flatMap((at) => [d, to.d, 0.6, 1.2, 1.8, 2.4].map((deep) => ({ s: at, d: deep })));
+    return ways.find((way) => free({ s, d }, way) && free(way, to)) ?? null;
   }
 
   /** 줄에 선다. */
   private lineUp(person: Person, dt: number): number {
-    const { slot } = person;
-    const [ds, dd] = [slot!.s - person.s, slot!.d - person.d];
+    const to = person.via ?? person.slot!;
+    const [ds, dd] = [to.s - person.s, to.d - person.d];
     const far = Math.sqrt(ds * ds + dd * dd);
     if (far < 0.05) {
-      person.mode = 'wait';
+      if (person.via) person.via = null;
+      else person.mode = 'wait';
       return 0;
     }
     const v = Math.min(person.pace, 0.25 + far * 1.5);
@@ -418,10 +461,10 @@ export class People implements Walkers {
     if (person.pause > 0) return;
     this.taken.delete(person.slot!);
     const { crossing, end } = gate!;
-    const half = crossing.width / 2;
+    const rim = rimOf(crossing);
     const [t, e] = project(crossing, end, person.x, person.y);
     // 오른쪽으로 건넌다.
-    const aim = lead?.gate?.crossing === crossing ? clamp(lead.aim + 0.6, 0.2, half) : 0.25 + this.random() * Math.max(0, half - 0.5);
+    const aim = lead?.gate?.crossing === crossing ? clamp(lead.aim + 0.6, 0.2, rim) : 0.25 + this.random() * (rim - 0.25);
     person.slip = [0, 0];
     Object.assign(person, { mode: 'cross', slot: null, t, e, aim, stuck: 0 });
   }
@@ -441,7 +484,8 @@ export class People implements Walkers {
       const gap = other.t - person.t;
       if (gap <= 0 || gap > 0.9 || Math.abs(other.e - person.e) > 0.45) continue;
       if (gap < 0.7) v = Math.min(v, other.speed);
-      person.aim = clamp(person.aim + (other.e > person.e ? -0.02 : 0.02), 0.1, crossing.width / 2);
+      // 차를 돌아가느라 횡단보도 밖에 있는 사람은 그대로 간다.
+      if (Math.abs(person.aim) <= crossing.width / 2) person.aim = clamp(person.aim + (other.e > person.e ? -0.02 : 0.02), 0.1, rimOf(crossing));
     }
     const danger = this.barred(person, v);
     if (danger === 'wait') {
@@ -459,13 +503,16 @@ export class People implements Walkers {
     person.t += v * dt;
     person.e = toward(person.e, person.aim, dt * (beside || person.halt > 1.2 ? 0.8 : 0.35 * Math.min(1, v)));
 
-    const out = 0.9 + ((person.look % 10) / 10) * 0.8;
-    if (person.t > length + out) {
+    // 인도의 걸을 수 있는 폭 안까지 들어간 뒤에 돌아 걷는다.
+    const there = crossing.gates[1 - gate!.end];
+    const path = this.walks.path(there.side);
+    const at = clamp(Math.round(there.s / path.step), 0, path.x.length - 1);
+    if (person.t > length + clamp(0.9 + ((person.look % 10) / 10) * 0.8, path.lo[at], path.hi[at])) {
       const way = this.random() < 0.5 ? 1 : -1;
       placeAcross(gate!, person.t, person.e, P);
       [person.x, person.y] = [P[0] + person.slip[0], P[1] + person.slip[1]];
       Object.assign(person, { mode: 'walk', gate: null, dodge: 0, passed: crossing, way });
-      this.move(person, crossing.gates[1 - gate!.end].side);
+      this.move(person, there.side);
       person.lean = leanOf(way, this.random());
     }
     return v;
@@ -636,10 +683,9 @@ export class People implements Walkers {
   private pair(lead: Person, zone: boolean): void {
     const mate = makePerson(this.random, zone, lead.pace);
     const { side, s, d, way, heading, x, y } = lead;
-    Object.assign(mate, { side, s, d, way, heading, x, y, lead, phase: this.random() });
     const path = this.walks.path(side);
     const i = clamp(Math.round(s / path.step), 0, path.x.length - 1);
-    mate.d = d - 0.6 >= path.lo[i] - 0.1 ? d - 0.6 : d + 0.6;
+    Object.assign(mate, { side, way, heading, x, y, lead, phase: this.random(), ...this.besideOf(s, d, way, path.lo[i], path.hi[i]) });
     this.spot(mate, P);
     [mate.x, mate.y] = P;
     lead.mate = mate;

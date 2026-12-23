@@ -4,7 +4,7 @@
  * 인도의 자리는 연석을 따라 잰 거리(s)와 연석에서 떨어진 거리(d)로 적는다. 나무, 기둥, 건물을 피해 걸을 수 있는 폭은
  * 동네 전체를 미리 셈하면 오래 걸리므로 처음 쓸 때 한 토막씩 구한다.
  */
-import { along, dist, distToSegment, lengthOf, offset, slice, wrapAngle } from '../map/geom';
+import { along, dist, distToSegment, intersect, lengthOf, offset, slice, wrapAngle } from '../map/geom';
 import { crossingEnds, sidewalkOf, widthOf } from '../map/marks';
 import type { RoadIndex } from '../map/roads';
 import type { Terrain } from '../map/terrain';
@@ -16,8 +16,12 @@ import type { Signal, Walk } from './signals';
 const STEP = 1.25;
 /** 사람 어깨의 반쪽 폭과 벽이나 기둥에서 두는 틈(m) */
 const BODY = 0.3;
-/** 연석과 인도 바깥쪽 끝에서 떨어지는 거리(m) */
-const EDGE = { kerb: 0.35, yard: 0.2 };
+/** 이만큼 넓게 비어 있으면 지나갈 수 있다(m). */
+const SLIM = 0.15;
+/** 이보다 높은 벽은 건물이라 돌아 들어갈 수 없다(m). 정류장 가림막이나 난간은 뒤로 돌아갈 수 있다. */
+const HOUSE = 3.5;
+/** 연석(kerb)과 인도 바깥쪽 끝(yard)에서 떨어지는 거리(m). 자리가 있으면 연석에서 easy만큼, 도는 차의 모서리가 넘어올 수 있는 굽은 곳에서는 corner만큼 떨어진다. */
+const EDGE = { kerb: 0.35, easy: 0.6, corner: 0.95, yard: 0.2 };
 /** 앞뒤 이만큼(m) 안에서 가장 좁은 폭에 맞춘다. 나무마다 비켜 가느라 비틀거리지 않게 한다. */
 const CALM = 8;
 /** 횡단보도 앞에 서는 줄의 사이와 옆 사람과의 사이(m) */
@@ -200,6 +204,18 @@ export class Walks {
     return [p[0] + Math.sin(heading) * half, p[1] - Math.cos(heading) * half, p[2]];
   }
 
+  /** 인도가 시작하는 곳과 끝나는 곳에서 걸어가는 방향 */
+  private wayAtStart({ road, dir }: Side): number {
+    return along(road.pts, dir === 1 ? road.trim[0] : road.length - road.trim[1]).heading + (dir === 1 ? 0 : Math.PI);
+  }
+
+  private wayAtEnd(side: Side): number {
+    const { pts } = this.kerb(side);
+    const end = pts[pts.length - 1];
+    const before = pts.findLast((p) => dist(p, end) > 0.3) ?? pts[0];
+    return Math.atan2(end[1] - before[1], end[0] - before[0]);
+  }
+
   private make(side: Side): Path {
     const { pts, corner } = this.kerb(side);
     const line = pts.filter((p, i) => i === 0 || dist(p, pts[i - 1]) > 0.02);
@@ -219,8 +235,13 @@ export class Walks {
       const [a, b] = [Math.max(0, i - 1), Math.min(n, i + 1)];
       return Math.atan2(path.y[b] - path.y[a], path.x[b] - path.x[a]);
     };
+    // 앞뒤 인도와 꺾여 만나면 그 둘레도 모퉁이이다.
+    const joints = [
+      { at: 0, turn: side.prev ? way(0) - this.wayAtEnd(side.prev) : 0 },
+      { at: n, turn: side.next ? this.wayAtStart(side.next) - way(n) : 0 },
+    ].filter(({ turn }) => Math.abs(wrapAngle(turn)) > 0.2);
     const wide = [sidewalkOf(side.road), side.next ? sidewalkOf(side.next.road) : sidewalkOf(side.road)];
-    const free: [number, number][] = [];
+    const gaps: [number, number][][] = [];
     for (let i = 0; i <= n; i++) {
       const heading = way(i);
       [path.nx[i], path.ny[i]] = [Math.sin(heading), -Math.cos(heading)];
@@ -231,28 +252,32 @@ export class Walks {
       // 모퉁이가 급하면 안쪽으로 너무 들어가 길이 꼬이지 않게 한다.
       const most = Math.min(w - EDGE.yard, path.bend[i] > 0.02 ? Math.max(1, 0.75 / path.bend[i]) : Infinity);
       const flat = Math.abs(z[i]) < 0.05 && this.terrain.at(path.x[i] + path.nx[i], path.y[i] + path.ny[i]) < 0.2;
-      const run = flat ? this.widest(path.x[i], path.y[i], path.nx[i], path.ny[i], most) : null;
-      path.open[i] = run ? 1 : 0;
-      free.push(run ?? [Infinity, -Infinity]);
+      const runs = flat ? this.gapsAt(path.x[i], path.y[i], path.nx[i], path.ny[i], most) : [];
+      const shy = Math.abs(path.bend[i]) > 0.03 || joints.some(({ at }) => Math.abs(i - at) < 3) ? EDGE.corner : EDGE.easy;
+      for (const run of runs) run[0] = Math.max(run[0], Math.min(shy, run[1] - 0.5));
+      gaps.push(runs);
     }
+    const free = weave(gaps);
+    free.forEach((run, i) => (path.open[i] = run ? 1 : 0));
     closeShort(path);
     this.calm(path, free);
     return path;
   }
 
-  /** 연석의 한 점에서 바깥쪽으로 가며 벽과 기둥에 걸리지 않는 가장 넓은 폭 */
-  private widest(x: number, y: number, nx: number, ny: number, most: number): [number, number] | null {
+  /** 연석의 한 점에서 바깥쪽으로 가며 벽과 기둥에 걸리지 않는 폭들. 앞뒤로 반 토막까지 살펴 사이에 선 기둥을 놓치지 않는다. */
+  private gapsAt(x: number, y: number, nx: number, ny: number, most: number): [number, number][] {
     const walls: Wall[] = [];
     const [ex, ey] = [x + nx * most, y + ny * most];
-    this.walls.within(Math.min(x, ex) - 0.6, Math.min(y, ey) - 0.6, Math.max(x, ex) + 0.6, Math.max(y, ey) + 0.6, (wall) => {
+    this.walls.within(Math.min(x, ex) - 1.2, Math.min(y, ey) - 1.2, Math.max(x, ex) + 1.2, Math.max(y, ey) + 1.2, (wall) => {
       if (wall.low < 1.6 && wall.high > 0.3) walls.push(wall);
     });
+    const [tx, ty] = [(-ny * STEP) / 2, (nx * STEP) / 2];
     // 옆에 다른 도로가 붙어 있는 곳만 그 노면을 피한다.
     const busy = this.onRoad(ex, ey) || this.onRoad((x + ex) / 2, (y + ey) / 2) || this.onRoad(x + nx * EDGE.kerb, y + ny * EDGE.kerb);
-    let best: [number, number] | null = null;
+    const found: [number, number][] = [];
     let from = -1;
     const close = (to: number) => {
-      if (from >= 0 && to - from > (best ? best[1] - best[0] : 0.15)) best = [from, to];
+      if (from >= 0 && to - from > SLIM) found.push([from, to]);
       from = -1;
     };
     const fine = 0.12;
@@ -261,11 +286,14 @@ export class Walks {
       const p = [x + nx * d, y + ny * d];
       // 다른 도로 너머의 땅은 이 인도가 아니다.
       if (busy && this.onRoad(p[0], p[1])) break;
-      if (walls.some((w) => distToSegment(p, w.a, w.b) < BODY + w.radius)) close(d - fine);
+      const [a, b] = [[p[0] - tx, p[1] - ty], [p[0] + tx, p[1] + ty]] as const;
+      const hit = walls.filter((w) => Math.min(distToSegment(a, w.a, w.b), distToSegment(b, w.a, w.b), distToSegment(w.a, a, b), distToSegment(w.b, a, b)) < BODY + w.radius);
+      if (hit.some((w) => !w.radius && w.high > HOUSE)) break;
+      if (hit.length) close(d - fine);
       else if (from < 0) from = d;
     }
     close(d - fine);
-    return best;
+    return found;
   }
 
   /** 차가 다니는 노면이거나 바로 그 가장자리인지 */
@@ -274,14 +302,14 @@ export class Walks {
   }
 
   /** 앞뒤에서 가장 좁은 폭에 맞춘 뒤 고르게 편다. */
-  private calm({ lo, hi, open, step }: Path, free: readonly [number, number][]): void {
+  private calm({ lo, hi, open, step }: Path, free: readonly ([number, number] | null)[]): void {
     const n = free.length - 1;
     const tight = (i: number, reach: number): [number, number] => {
       let [a, b] = [-Infinity, Infinity];
       for (let k = Math.max(0, i - reach); k <= Math.min(n, i + reach); k++) {
         if (!open[k]) continue;
-        a = Math.max(a, free[k][0]);
-        b = Math.min(b, free[k][1]);
+        a = Math.max(a, free[k]![0]);
+        b = Math.min(b, free[k]![1]);
       }
       return [a, b];
     };
@@ -292,7 +320,7 @@ export class Walks {
         const [a, b] = tight(i, reach);
         if (b - a > 0.45) return [a, b];
       }
-      return run;
+      return run!;
     });
     const spread = Math.max(1, Math.round(3 / step));
     for (let i = 0; i <= n; i++) {
@@ -304,10 +332,21 @@ export class Walks {
       [lo[i], hi[i]] = count ? [a / count, b / count] : [1, 1];
       if (!open[i]) continue;
       // 고르게 펴느라 기둥 안으로 들어가지 않게 한다.
-      const [near, far] = free[i];
+      const [near, far] = free[i]!;
       [lo[i], hi[i]] = [Math.max(lo[i], near), Math.min(hi[i], far)];
       if (lo[i] > hi[i]) lo[i] = hi[i] = (near + far) / 2;
     }
+  }
+
+  /** 연석에서 볼 때 건물 벽 너머에 있는 자리인지 */
+  private housed(path: Path, s: number, p: Pt3): boolean {
+    const kerb: Pt3 = [0, 0, 0];
+    placeOn(path, s, 0, kerb);
+    let found = false;
+    this.walls.within(Math.min(kerb[0], p[0]), Math.min(kerb[1], p[1]), Math.max(kerb[0], p[0]), Math.max(kerb[1], p[1]), (w) => {
+      found ||= !w.radius && w.high > HOUSE && w.low < 1.6 && intersect(kerb, p, w.a, w.b) !== null;
+    });
+    return found;
   }
 
   /** 양쪽 끝에 사람이 설 자리가 있어 건널 수 있는지 */
@@ -342,13 +381,46 @@ export class Walks {
         // 모퉁이에서는 인도가 돌아가므로 횡단보도 앞을 벗어난 자리는 뺀다.
         const [ox, oy] = [p[0] - here[0], p[1] - here[1]];
         if (Math.abs(ox * dy - oy * dx) > half + 0.2) continue;
-        if (this.walls.clear(p[0], p[1], BODY) && !this.onRoad(p[0], p[1])) row.push({ s, d });
+        if (this.walls.clear(p[0], p[1], BODY) && !this.onRoad(p[0], p[1]) && !this.housed(path, s, p)) row.push({ s, d });
       }
       made.push(...row.sort((a, b) => Math.abs(a.s - gate.s - half * 0.4) - Math.abs(b.s - gate.s - half * 0.4)));
     }
     this.slots.set(gate, made);
     return made;
   }
+}
+
+/** 자리마다 비어 있는 폭들 가운데 하나씩 고른다. 넓은 곳이 좋지만, 기둥의 이쪽저쪽을 오가지 않고 앞뒤로 이어지는 것이 먼저이다. */
+function weave(gaps: readonly (readonly [number, number][])[]): ([number, number] | null)[] {
+  const cost: number[][] = [];
+  const back: number[][] = [];
+  gaps.forEach((runs, i) => {
+    const before = gaps[i - 1] ?? [];
+    back.push([]);
+    cost.push(
+      runs.map(([a, b], k) => {
+        let [least, from] = [before.length ? Infinity : 0, -1];
+        before.forEach(([c, d], n) => {
+          // 0.2m는 겹쳐야 이어진 것으로 본다.
+          const total = cost[i - 1][n] + Math.max(0, Math.max(a, c) + 0.2 - Math.min(b, d)) * 8;
+          if (total < least) [least, from] = [total, n];
+        });
+        back[i][k] = from;
+        return least - Math.min(1, b - a);
+      }),
+    );
+  });
+  const chosen: ([number, number] | null)[] = gaps.map(() => null);
+  for (let i = gaps.length - 1, k = -1; i >= 0; i--) {
+    if (!gaps[i].length) {
+      k = -1;
+      continue;
+    }
+    if (k < 0) k = cost[i].indexOf(Math.min(...cost[i]));
+    chosen[i] = gaps[i][k];
+    k = back[i][k];
+  }
+  return chosen;
 }
 
 /** 양쪽이 막힌 짧은 토막은 갇히는 곳이므로 함께 막는다. */

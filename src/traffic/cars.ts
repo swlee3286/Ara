@@ -38,6 +38,11 @@ const CLEAR = 32;
 /** 교차로에서 오래 기다린 차에게는 이만큼(초)마다 먼저 갈 차례를 한 계단씩 올려 준다. */
 const PATIENCE = 10;
 /**
+ * 줄곧 오는 차 때문에 신호 없는 교차로에 들어가지 못하면, 이만큼 기다린 뒤(초) 다른 차가 멈춰 먼저 보내 준다.
+ * 다른 까닭으로도 못 가는 차를 다 같이 기다리지 않게, every초마다 last초 동안만 비켜 준다.
+ */
+const LET = { after: 12, every: 24, last: 10 };
+/**
  * 서 있는 운전자의 차를 비켜 갈 때: 이만큼 서 있으면 세워 둔 것으로 본다(초), 가장 바짝 붙은 거리, 옆으로 띄우는 틈, 비켜 나가는 길이,
  * 지나간 뒤 앞에 남아 있어야 하는 길이(m), 비켜 가는 동안의 빠르기(m/s)
  */
@@ -112,6 +117,8 @@ export class Vehicle {
   swerve: { width: number; out: Range; back: Range } | null = null;
   /** 물러나야 하는 남은 거리(m) */
   back = 0;
+  /** 오래 기다려서 다른 차가 먼저 보내 주어야 하는지 */
+  asks = false;
   private readonly p: Pt3 = [0, 0, 0];
   private readonly q: Pt3 = [0, 0, 0];
   private readonly r: Pt3 = [0, 0, 0];
@@ -425,8 +432,8 @@ export class Cars {
     const mine = this.wanted >= 0 ? chain.find((piece) => piece.lane?.id === this.wanted && piece.from < head && endOf(piece) > head) : null;
     if (mine) {
       const gap = mine.from + this.under!.tail - head;
-      // 이미 나란히 있으면 조금 늦추고, 앞에 있으면 앞차처럼 따라간다.
-      if (gap > -7 && gap < POLITE) a = Math.min(a, Math.max(-1.6, gap < 3 ? -1.2 : pull * (1 - ((5 + v) / gap) ** 2)));
+      // 이미 나란히 있으면 조금 늦추고, 앞에 있으면 앞차처럼 따라간다. 운전자가 더 느리면 내 뒤로 들어오게 먼저 지나간다.
+      if (gap > (this.under!.speed < v - 1 ? -1.5 : -7) && gap < POLITE) a = Math.min(a, Math.max(-1.6, gap < 3 ? -1.2 : pull * (1 - ((5 + v) / gap) ** 2)));
     }
 
     const stop = (at: number) => {
@@ -438,10 +445,14 @@ export class Cars {
         else if (need > 0.8 || room < 0.4) a = Math.min(a, 0);
       }
     };
+    car.asks = false;
     let i = chain.findIndex((piece) => endOf(piece) > head);
     for (; i >= 0 && i < chain.length && chain[i].from < head + sight; i++) {
       const { from, lane } = chain[i];
-      if (!lane) continue;
+      if (!lane) {
+        a = Math.min(a, this.joining(car, chain[i]));
+        continue;
+      }
       const turning = chain[i + 1]?.turn ? chain[i + 1] : null;
       const hold = turning ? this.net.hold(turning.turn!.turn) : -1;
       let gate = turning ? turning.from - Math.max(0, hold) : Infinity;
@@ -470,15 +481,41 @@ export class Cars {
         if (edge < gate + 9) open = false;
       }
       if (!turning) continue;
-      if (hold < 0) turning.claimed = true;
       const room = gate - head;
+      const others = this.claims.get(turning.turn!.junction.id) ?? [];
+      // 걸리는 길이 없으면 그냥 들어간다. 넓게 쓸고 도는 버스가 있거나 내가 그 버스이면 차례를 얻어야 한다.
+      const free = hold < 0 && !turning.alone && !others.some((it) => it.car !== car && it.piece.alone && it.car.tail < endOf(it.piece)) && !this.waited(car, turning, room);
+      if (free) turning.claimed = open;
       // 들어가려다가 신호가 바뀌거나, 사람이 나서거나, 아직 안에 남은 차가 있으면 차례를 내놓는다.
-      if (turning.claimed && room > (v * v) / (2 * BRAKE.hard) && hold >= 0 && (!open || this.barred(car, i + 1))) turning.claimed = false;
+      if (turning.claimed && room > (v * v) / (2 * BRAKE.hard) && !free && (!open || this.barred(car, i + 1))) turning.claimed = false;
       if (!turning.claimed && this.parked && car.still > 5 && turning.turn!.turn.to === this.under!.lane) this.reroute(car, i);
       if (!turning.claimed && open && room < (v * v) / (2 * BRAKE.soft) + v * 0.6 + 3 && this.mayEnter(car, i + 1, time)) this.claim(car, turning);
       if (!turning.claimed) stop(gate - SHY);
+      if (turning.claimed || !open || room >= 3) continue;
+      if (turning.alone) car.asks = !this.cutsAcross(car, turning.from, endOf(turning)) && this.roomAfter(car, i + 1, time, 0);
+      else if (car.still > LET.after) car.asks = (car.still - LET.after) % LET.every < LET.last;
     }
     return clamp(a, -BRAKE.hard, pull);
+  }
+
+  /** 교차로를 혼자 써야 하는 차가 나보다 먼저 와서 기다리고 있고, 나는 아직 편하게 설 수 있는지 */
+  private waited(car: Vehicle, { turn }: Piece, room: number): boolean {
+    if (room < car.speed ** 2 / (2 * BRAKE.soft)) return false;
+    return (this.coming.get(turn!.junction.id) ?? []).some(({ car: other, piece }) => other !== car && piece.alone && other.asks && other.still > car.still);
+  }
+
+  /** 옆 차로와 하나로 모이는 곳에서 운전자가 앞서 있거나 나란하면 그 뒤로 물러서는 가속도 */
+  private joining(car: Vehicle, piece: Piece): number {
+    const { me } = this;
+    const { turn } = piece.turn ?? {};
+    if (!me || me.junction !== turn?.junction || this.behind(car)) return Infinity;
+    const their = me.turns.find((t) => t.to === turn.to && t.from !== turn.from);
+    if (!their) return Infinity;
+    const { front, back } = this.loose[0].box;
+    // 하나로 모인 뒤의 자리에서 잰, 내 앞 범퍼에서 운전자의 뒤 범퍼까지
+    const gap = endOf(piece) - car.head - (me.left + this.net.turn(their.id).strip.length) - front - back;
+    if (gap < -7 || gap > POLITE) return Infinity;
+    return gap < 3 ? -2 : Math.max(-2, car.size.pull * (1 - ((4 + car.speed + (car.speed * (car.speed - me.speed)) / 3.3) / gap) ** 2));
   }
 
   /** 다음에 갈 곳을 다른 쪽으로 바꾼다. */
@@ -501,7 +538,8 @@ export class Cars {
   /** 정지선(at)을 지금 넘어도 되는지 */
   private passes(car: Vehicle, { ask, rule }: Line, at: number, kind: TurnKind, time: number): boolean {
     const say = ask ? ask(kind, time) : rule === 'stop' ? 'afterStop' : 'go';
-    if (say === 'go' || car.through === at) return true;
+    // 지나가기로 했더라도 그 앞에서 멈추게 되었으면 다시 신호를 기다린다.
+    if (say === 'go' || (car.through === at && car.speed > 0.5)) return true;
     const room = at - car.head;
     if (say === 'yellow' && car.speed ** 2 / (2 * BRAKE.firm) > room) {
       car.through = at;
@@ -532,7 +570,9 @@ export class Cars {
         if (other === car || piece.turn === turn) continue;
         const rear = other.tail - piece.from;
         const until = this.net.clash(piece.turn!.turn, turn.turn)?.[1];
-        if (until !== undefined && rear < until) see(from + rear, other);
+        // 긴 버스는 도는 동안 옆을 쓸고 가므로 더 벗어날 때까지 기다린다.
+        const long = car.make === 'bus' || other.make === 'bus' ? 4 : 0;
+        if (until !== undefined && rear < until + long) see(from + rear, other);
       }
     }
     return speed < 0 ? null : { gap: best, speed };
@@ -756,19 +796,23 @@ export class Cars {
       if (other === car || !its.claimed || its.turn!.turn.from === turn.from) continue;
       const range = this.share(other, its, piece);
       if (!range || other.tail > its.from + range[1]) continue;
-      const own = net.clash(turn, its.turn!.turn);
+      const own: Range | null = its.alone || piece.alone ? [0, strip.length] : net.clash(turn, its.turn!.turn);
       const soon = (its.from + range[0] - other.head) / Math.max(other.speed, 5);
-      if (!own || its.alone || piece.alone || soon < clear(own) + 2) return false;
+      if (!own || soon < clear(own) + 2) return false;
     }
 
     // 먼저 갈 차가 곧 닿는지
+    if (this.waited(car, piece, Infinity)) return false;
     const mine = this.rank(car, i, time);
     for (const { car: other, piece: its } of this.coming.get(junction.id) ?? []) {
-      if (other === car || its.turn!.turn.from === turn.from || other.speed < 1) continue;
+      if (other === car || its.turn!.turn.from === turn.from || (other.speed < 1 && !other.asks)) continue;
       const theirs = net.clash(its.turn!.turn, turn);
       const own = theirs && net.clash(turn, its.turn!.turn);
-      if (!own || (its.from + theirs[0] - other.head) / Math.max(other.speed, 3) > clear(own) + 1) continue;
-      if (this.rank(other, other.chain.indexOf(its), time) > mine) return false;
+      if (own && other.asks && mine < 11 && other.still > car.still) return false;
+      if (!own || other.speed < 1 || (its.from + theirs[0] - other.head) / Math.max(other.speed, 3) > clear(own) + 1) continue;
+      // 그사이 갈 쪽을 바꾼 차는 이 길로 오지 않는다.
+      const at = other.chain.indexOf(its);
+      if (at >= 0 && this.rank(other, at, time) > mine) return false;
     }
     const { me } = this;
     if (me && me.junction === junction.id && !(this.behind(car) && me.turns.some((t) => t.from === turn.from))) {
@@ -777,7 +821,9 @@ export class Cars {
         const own = theirs && net.clash(turn, t);
         // 같은 차로로 들어가면 내가 속도를 낼 때까지 뒤에서 덮치지 않을 만큼 더 벌린다.
         const spare = t.to === turn.to ? 3.5 : 1.5;
-        if (own && me.left + theirs[1] + 5 > 0 && (me.left + theirs[0]) / me.speed < clear(own) + spare && (mine < 11 || me.left < 0)) return false;
+        // 녹색이면 다른 길에서 오는 운전자는 멈춘다. 같은 길의 옆 차로는 나와 함께 녹색이다.
+        const stops = mine >= 11 && me.left >= 0 && net.map.lanes[t.from].road !== net.map.lanes[turn.from].road;
+        if (own && !stops && me.left + theirs[1] + 5 > 0 && (me.left + theirs[0]) / me.speed < clear(own) + spare) return false;
       }
     }
     if (this.cutsAcross(car, piece.from - 4, piece.from + strip.length + 3)) return false;
@@ -912,11 +958,16 @@ export class Cars {
   /** 갈림길에서 갈 쪽. 큰길을 좋아하고, 버스는 좁은 모퉁이를 피한다. */
   private choose(car: Vehicle, ways: readonly Turn[]): Turn {
     const { roads, lanes } = this.net.map;
+    const { net } = this;
     const big = car.make === 'bus';
-    const weights = ways.map(({ id, kind, to }) => {
-      const road = roads[lanes[to].road];
+    const tight = ({ id }: Turn) => net.turn(id).strip.slowest < TIGHT;
+    const weights = ways.map((way) => {
+      const road = roads[lanes[way.to].road];
       const size = { secondary: 3, tertiary: 2.4, residential: big ? 0.05 : 0.5, unclassified: big ? 0.05 : 0.5 }[road.cls];
-      return size * (kind === 'straight' || kind === 'merge' ? 2.2 : 1) * (big && this.net.turn(id).strip.slowest < TIGHT ? 0.001 : 1);
+      const after = net.exits[way.to];
+      // 그 차로에서는 다음에 좁게 돌 수밖에 없는 길도 피한다.
+      const poor = !big ? 1 : tight(way) ? 0.001 : after.length && after.every(tight) ? 0.01 : 1;
+      return size * (way.kind === 'straight' || way.kind === 'merge' ? 2.2 : 1) * poor;
     });
     let left = this.random() * weights.reduce((sum, w) => sum + w, 0);
     return ways[Math.max(0, weights.findIndex((w) => (left -= w) <= 0))];
@@ -962,8 +1013,9 @@ export class Cars {
       const room = this.gateOf(car, 0) - SHY - car.head;
       if (car.tail < 0.5 || room < 2 || !this.fits(car, lane) || car.chain.some((piece) => piece.alone)) continue;
       car.settle();
-      // 바로 앞에 멈출 곳이 있어도 편하게 설 수 있는 빠르기로 나타난다.
-      car.speed = Math.min(car.pace(car.s) * 0.8, Math.sqrt(2 * BRAKE.soft * room));
+      // 바로 앞에 멈추거나 느리게 가야 할 곳이 있어도 편하게 줄일 수 있는 빠르기로 나타난다.
+      const slow = Math.min(...[0, 6, 12, 18, 24].map((d) => car.pace(car.s + d)));
+      car.speed = Math.min(slow * 0.8, Math.sqrt(2 * BRAKE.soft * room));
       this.list.push(car);
       this.index();
       return true;

@@ -1,5 +1,5 @@
 /** 다른 차와 사람들 사이에서 코스를 달리는 로봇. 앞을 살펴 멈추고, 건너는 사람을 기다린다. */
-import { BODY, type Car } from '../src/car/car';
+import { BODY, WHEELBASE, type Car } from '../src/car/car';
 import type { Surface } from '../src/car/surface';
 import type { Course } from '../src/course/course';
 import { dist, intersect } from '../src/map/geom';
@@ -10,6 +10,7 @@ import type { MapData, Pt3 } from '../src/map/types';
 import type { Box } from '../src/map/walls';
 import { overlap, type Driver, type Vehicle } from '../src/traffic/cars';
 import { Crowd } from '../src/traffic/crowd';
+import type { Person } from '../src/traffic/people';
 import { Lawful, limitsOn, linesOn } from './lawful';
 import { drive, type Trip } from './robot';
 
@@ -71,20 +72,41 @@ export function clashesIn({ cars, people }: Crowd, [, , east, north]: MapData['b
 
 /** 길의 s 지점에 뒷바퀴 축을 둔 내 차 */
 function boxAt(path: (s: number) => Pt3, s: number): Box {
-  const [p, q] = [path(s), path(s + 2.7)];
+  const [p, q] = [path(s), path(s + WHEELBASE)];
   return { x: p[0], y: p[1], z: p[2], heading: Math.atan2(q[1] - p[1], q[0] - p[0]), ...BODY };
+}
+
+/** 핸들을 지금 그대로 두고 d만큼 나아간 내 차. 급하게 돌 때는 앞 모서리가 길 밖으로 조금 나가기도 한다. */
+function onward({ box, steer }: Car, d: number): Box {
+  const turn = (d / WHEELBASE) * Math.tan(steer);
+  const middle = box.heading + turn / 2;
+  return { ...box, x: box.x + Math.cos(middle) * d, y: box.y + Math.sin(middle) * d, heading: box.heading + turn };
+}
+
+/** 차의 앞 범퍼 바로 앞이나 앞 모서리 옆에 사람이 있는지. [far, wide]는 앞과 옆으로 띄우는 거리 */
+function meets({ x, y, heading, front, side }: Box, people: readonly Person[], [far, wide]: [number, number]): boolean {
+  const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+  return people.some((p) => {
+    const [dx, dy] = [p.x - x, p.y - y];
+    const ahead = dx * cos + dy * sin - front;
+    return ahead > -0.6 && ahead < far && Math.abs(dx * sin - dy * cos) < side + wide;
+  });
 }
 
 /** 길을 따라 앞으로 갈 때 다른 차에 닿기까지 남은 거리. 움직이는 차는 그때 가 있을 곳도 본다. */
 function blockedAt(path: (s: number) => Pt3, s: number, car: Car, others: readonly Vehicle[], most: number, spare: number): number {
-  const near = others.filter((c) => Math.hypot(c.x - car.x, c.y - car.y) < 70 && Math.abs(c.z - car.z) < 2.5);
+  const [cos, sin] = [Math.cos(car.heading), Math.sin(car.heading)];
+  const near = others
+    .filter((c) => Math.hypot(c.x - car.x, c.y - car.y) < 70 && Math.abs(c.z - car.z) < 2.5)
+    // 내 앞 범퍼보다 앞에 있는 앞차인지. 나란한 차는 지나갈 때까지 기다린다.
+    .map(({ box, speed }) => ({ box, speed, leads: (box.x - car.x) * cos + (box.y - car.y) * sin - box.back > BODY.front - 1 }));
   if (!near.length) return Infinity;
   for (let d = 1; d < most; d += 1) {
     const mine = boxAt(path, s + d);
     const later = d / Math.max(4, car.speed);
-    for (const { box, speed } of near) {
+    for (const { box, speed, leads } of near) {
       if (Math.hypot(box.x - mine.x, box.y - mine.y) > 14 + speed * later) continue;
-      if (overlap(mine, box, spare)) return d - 1.5 + (speed * speed) / 6;
+      if (overlap(mine, box, spare)) return leads ? d - 1.5 + (speed * speed) / 6 : Math.max(0, d - 2);
       const soon = { ...box, x: box.x + Math.cos(box.heading) * speed * later, y: box.y + Math.sin(box.heading) * speed * later };
       if (d < 32 && later < 3 && overlap(mine, soon, spare + 0.5)) return Math.max(0, d - 2);
     }
@@ -133,13 +155,7 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
       // 내 길 바로 앞의 사람
       const near = crowd.people.list.filter(({ x, y }) => Math.hypot(x - car.x, y - car.y) < BODY.front + 9);
       for (let d = 0; near.length && d < Math.min(room, 7); d += 0.7) {
-        const { x, y, heading } = boxAt(path, s + d);
-        const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
-        const met = near.some((p) => {
-          const [dx, dy] = [p.x - x, p.y - y];
-          const ahead = dx * cos + dy * sin - BODY.front;
-          return ahead > -0.6 && ahead < 0.8 && Math.abs(dx * sin - dy * cos) < BODY.side + 0.5;
-        });
+        const met = meets(boxAt(path, s + d), near, [0.8, 0.5]) || (d < 3 && still < 6 && meets(onward(car, d), near, [0.45, 0.3]));
         if (met) room = Math.min(room, Math.max(0, d - 0.7));
       }
       // 오래 막혀 있으면 좁은 틈으로도 천천히 지나간다.
