@@ -44,6 +44,11 @@ export class Voice {
     }
   }
 
+  /** 지금 말하는 중인지 */
+  get speaking(): boolean {
+    return this.voice !== null && speechSynthesis.speaking;
+  }
+
   say(text: string): void {
     if (this.muted || !this.voice) return;
     this.hush();

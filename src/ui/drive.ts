@@ -17,6 +17,7 @@ import { isFail } from '../scoring/items';
 import { Judge, type Note, type Sheet } from '../scoring/judge';
 import type { Around, Plan, Scene } from '../scoring/moment';
 import { Ways } from '../scoring/ways';
+import type { Heard } from '../sound/desk';
 import type { Driver } from '../traffic/cars';
 import { Crowd } from '../traffic/crowd';
 import { Board } from './board';
@@ -27,7 +28,7 @@ import { Hud } from './hud';
 import { aim, inFront, Mirrors } from './mirrors';
 import type { Mode } from './mode';
 import { Quality, type Picture } from './quality';
-import { Tone } from './tone';
+import { Sound } from './sound';
 import { Voice } from './voice';
 
 const degrees = Math.PI / 180;
@@ -63,6 +64,7 @@ export class Drive {
   readonly router: Router;
   readonly guide: Guide;
   readonly voice = new Voice();
+  readonly sound = new Sound();
   /** 시험 코스를 달리는 방법과 채점관. 자유롭게 달리는 중이면 null */
   exam: { mode: Mode; judge: Judge } | null = null;
   /** 그래픽 장치의 이름 */
@@ -78,7 +80,6 @@ export class Drive {
   private readonly mirrors: Mirrors;
   private readonly cockpit: Cockpit;
   private readonly hud = new Hud();
-  private readonly tone = new Tone();
   private readonly ways: Ways;
   private readonly keys: Keys;
   private readonly quality = new Quality(() => this.cost());
@@ -175,6 +176,16 @@ export class Drive {
     return { box, speed, signal, idle: !engine || gear === 'P' };
   }
 
+  /** 지금 불이 들어와 있는 방향지시등 */
+  private get lit(): Side | null {
+    return Math.floor(this.blink / BLINK) % 2 === 0 ? this.car.signal : null;
+  }
+
+  /** 지금 들려야 하는 것 */
+  private get heard(): Heard {
+    return { car: this.car, lit: this.lit !== null, others: this.crowd.cars.list, speaking: this.voice.speaking };
+  }
+
   /** 채점을 그만두고, 목적지를 정해 안내를 시작한다. null이면 안내도 그만둔다. 갈 수 없는 곳이면 false */
   head(goal: Goal | null): boolean {
     this.exam = null;
@@ -199,7 +210,7 @@ export class Drive {
 
   /** 감점이나 실격을 알린다. 까닭은 연습할 때만 보여 준다. */
   private mark(note: Note): void {
-    this.tone.play(isFail(note.id) ? 'fail' : 'fault');
+    this.sound.notice(isFail(note.id) ? 'fail' : 'fault');
     if (this.exam?.mode === 'practice') this.hud.mark(note, this.time);
   }
 
@@ -264,7 +275,7 @@ export class Drive {
     this.running = this.keys.active = true;
     this.last = performance.now();
     this.hud.show(true);
-    this.tone.wake();
+    this.sound.start(this.heard);
     if (this.greeted) return;
     this.greeted = true;
     if (!this.guide.goal) this.hud.caption('N을 누르면 네비게이션 목적지를 고를 수 있어요.');
@@ -274,6 +285,7 @@ export class Drive {
   pause(): void {
     this.running = this.keys.active = false;
     this.voice.hush();
+    this.sound.stop();
     this.keys.release();
     this.hud.show(false);
   }
@@ -339,6 +351,7 @@ export class Drive {
     const bump = car.advance(dt, pedals);
     if (bump) {
       hud.bump(bump, car.gear);
+      this.sound.bump(bump.speed, bump.what !== 'wall' && bump.what !== 'car');
       if (bump.what === 'person') this.crowd.people.startle(car.box);
       this.dive -= Math.min(0.06, bump.speed * 0.008);
     }
@@ -370,6 +383,7 @@ export class Drive {
     if (exam) this.watch(exam, { car, looks, bump, clock: this.time, plan: this.plan }, dt);
     hud.update(car, this.road, this.guide.arrived, exam?.judge.seen ?? UNSEEN, this.time);
     hud.guide(this.guide, car.speed * 3.6);
+    this.sound.update(dt, this.heard);
   }
 
   /** 채점관이 dt초 동안의 운전을 본다. */
@@ -378,7 +392,7 @@ export class Drive {
     const failed = judge.failed && mode === 'practice';
     this.hud.score(mode === 'real' ? '실전' : `${failed ? '실격 · ' : ''}${judge.score}점`, failed);
     if (!judge.done && !(mode === 'real' && judge.failed)) return;
-    if (judge.done) this.tone.play('done');
+    if (judge.done) this.sound.notice('done');
     this.on.finish();
   }
 
@@ -404,7 +418,7 @@ export class Drive {
     outer.quaternion.copy(body).multiply(head);
     inner.quaternion.copy(head);
 
-    const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
+    const { lit } = this;
     const { gear, engine, belt, parking, signal } = car;
     this.cockpit.update(outer.position, body, car.heading, car.steer, { speed: car.speed * 3.6, gear, engine, belt, parking, signal, lit }, dt);
     this.cockpit.navi.bare = this.exam?.mode === 'real';

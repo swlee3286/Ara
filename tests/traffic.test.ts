@@ -8,10 +8,11 @@ import { poseOf } from '../src/actors/gait';
 import { JOINT, TALL } from '../src/actors/person-shape';
 import { BODY } from '../src/car/car';
 import { Starts } from '../src/car/start';
+import { intersect } from '../src/map/geom';
 import { random } from '../src/map/random';
 import { buildShapes } from '../src/map/shapes';
 import type { MapData, Pt3, Turn } from '../src/map/types';
-import { Cars, CROWD, overlap, Vehicle, type Driver } from '../src/traffic/cars';
+import { between, Cars, CROWD, overlap, Vehicle, type Driver, type Walkers } from '../src/traffic/cars';
 import { Crowd } from '../src/traffic/crowd';
 import { People, Person } from '../src/traffic/people';
 import { Net } from '../src/traffic/strips';
@@ -23,6 +24,8 @@ const map: MapData = JSON.parse(readFileSync(new URL('../map.json', import.meta.
 const shapes = buildShapes(map);
 const starts = new Starts(map);
 
+/** 횡단보도에 아무도 없다. */
+const NOBODY: Walkers = { crossing: () => false, inFront: () => false };
 /** 10분을 이만큼씩(초) 나아가며 본다. */
 const TICK = 0.1;
 const MINUTES = 10;
@@ -100,8 +103,14 @@ describe('사람이 모이는 곳', () => {
   });
 });
 
+/** 이 차만 남기고 치운다. 앞에서 먼저 길이 막히거나 바로 뒤에 붙은 차가 있으면 이 차가 어떻게 하는지 볼 수 없다. */
+function leave({ cars }: Crowd, car: Vehicle): void {
+  cars.list.splice(0, Infinity, car);
+  cars.most = 1;
+}
+
 describe('교차로 안에 서 있는 내 차 옆을 지날 때', () => {
-  /** 곧 교차로를 지나갈 차 하나를 골라, 그 차가 갈 길 옆에 gap만큼만 틈을 두고 내 차를 세운다. 그 차가 빠져나가기까지 걸린 시간(초)을 잰다. */
+  /** 곧 교차로를 곧게 지나갈 차 하나를 골라, 그 차가 갈 길 옆에 gap만큼만 틈을 두고 내 차를 세운다. 그 차가 빠져나가기까지 걸린 시간(초)을 잰다. */
   function squeeze(k: number, gap: number): number {
     const { x, y, z, heading } = starts.at(Math.floor(((k * 0.6180339887 + 0.11) % 1) * starts.count))!;
     const driver: { -readonly [K in keyof Driver]: Driver[K] } = { box: { x, y, z, heading, ...BODY }, speed: 0, signal: null, idle: false };
@@ -116,13 +125,18 @@ describe('교차로 안에 서 있는 내 차 옆을 지날 때', () => {
         for (const car of crowd.cars.list) {
           const turn = car.chain.find((piece) => piece.turn && piece.turn.turn.kind === 'straight' && piece.from > car.head + 12 && piece.from < car.head + 26 && piece.turn.strip.length > 14);
           if (!turn || car.make === 'bus' || Math.hypot(car.x - x, car.y - y) < 40) continue;
-          const middle = turn.from + turn.turn!.strip.length / 2;
-          car.place(middle - 0.5, p);
-          car.place(middle + 0.5, q);
-          const way = Math.atan2(q[1] - p[1], q[0] - p[0]);
+          const bearing = (s: number) => {
+            car.place(s - 0.5, p);
+            car.place(s + 0.5, q);
+            return Math.atan2(q[1] - p[1], q[0] - p[0]);
+          };
+          // 굽은 길에서는 옆에 세운 내 차와의 틈이 앞뒤로 고르지 않다.
+          if (Math.cos(bearing(turn.from + 1) - bearing(turn.from + turn.turn!.strip.length - 1)) < Math.cos(0.05)) continue;
+          const way = bearing(turn.from + turn.turn!.strip.length / 2);
           const off = BODY.side + car.size.side + gap;
           driver.box = { x: (p[0] + q[0]) / 2 + Math.sin(way) * off, y: (p[1] + q[1]) / 2 - Math.cos(way) * off, z: p[2], heading: way, ...BODY };
           if (crowd.cars.hit(driver.box)) continue;
+          leave(crowd, car);
           picked = { car, end: turn.from + turn.turn!.strip.length + 6, since: time };
           break;
         }
@@ -171,7 +185,7 @@ describe('두 길이 한 차로로 모이는 곳', () => {
         const [a, b] = [put(cars, first, 4, 30, true), put(cars, second, v, back, false)];
         const driver: Driver = { box: { x: a.x + 150, y: a.y, z: -50, heading: 0, ...BODY }, speed: 0, signal: null, idle: true };
         for (let time = 0; time < 14 && cars.list.length === 2; time += 0.05) {
-          cars.advance(0.05, time, driver, { crossing: () => false });
+          cars.advance(0.05, time, driver, NOBODY);
           if (!overlap(a.box, b.box)) continue;
           wrong.push(`${first.id}번 회전과 ${second.id}번 회전, ${v}m/s`);
           break;
@@ -179,6 +193,110 @@ describe('두 길이 한 차로로 모이는 곳', () => {
       }
     }
     expect(wrong).toEqual([]);
+  });
+});
+
+describe('교차로 둘이 바짝 붙어 있는 곳', () => {
+  const net = new Net(map, shapes.signals);
+  /** 앞 교차로를 막 나온 차가 짧은 차로를 지나, 옆 차로와 하나로 모이는 다음 교차로로 들어가는 곳. 나란한 두 차로의 회전 짝이다. */
+  const pairs = net.turnsAt.flatMap((turns) =>
+    turns.flatMap((a) => turns.filter((b) => a.from < b.from && a.to === b.to && map.lanes[a.from].road === map.lanes[b.from].road && net.lane(a.from).strip.length < BODY.front + BODY.back + 2).map((b) => [a, b] as const)),
+  );
+
+  /** 앞 교차로에 들어서기 전부터 turn까지 지나는 차. 앞 범퍼는 앞 교차로가 시작하는 곳에서 at만큼 간 자리이다. */
+  function through(turn: Turn, at: number, front: number): Vehicle | null {
+    const before = net.turnsAt.flat().find(({ to, kind }) => to === turn.from && kind === 'straight');
+    if (!before) return null;
+    const car = new Vehicle('sedan', '#ffffff', 1, 0.5);
+    let from = 0;
+    for (const [lane, way] of [[net.lane(before.from), null], [null, net.turn(before.id)], [net.lane(turn.from), null], [null, net.turn(turn.id)], [net.lane(turn.to), null]] as const) {
+      const { strip } = lane ?? way!;
+      car.chain.push({ strip, from, lane, turn: way, claimed: way !== null, alone: false });
+      from += strip.length;
+    }
+    car.s = car.chain[1].from + at - front;
+    car.settle();
+    return car;
+  }
+
+  it('나란히 오던 다른 차가 조금 앞선 내 차 옆으로 파고들지 않고 뒤로 물러선다', () => {
+    expect(pairs.length).toBeGreaterThan(0);
+    for (const [mine, theirs] of [...pairs, ...pairs.map(([a, b]) => [b, a] as const)]) {
+      const me = through(mine, -5, BODY.front);
+      const other = through(theirs, -7.5, 3.6);
+      if (!me || !other) continue;
+      const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
+      cars.most = 0;
+      cars.list.push(other);
+      other.speed = 5;
+      let near = Infinity;
+      for (let time = 0; time < 11; time += 0.05) {
+        me.s += 5.5 * 0.05;
+        me.settle();
+        const { x, y, z, heading } = me;
+        const box = { x, y, z, heading, ...BODY };
+        cars.advance(0.05, time, { box, speed: 5.5, signal: null, idle: false }, NOBODY);
+        near = Math.min(near, between(other.box, box));
+      }
+      expect(near, `${mine.id}번 회전으로 가는 내 차와 ${theirs.id}번 회전으로 가는 차 사이의 틈`).toBeGreaterThan(0.4);
+      expect(other.head).toBeLessThan(me.s);
+    }
+  });
+});
+
+it('지도 밖으로 나가는 다른 차들의 길은 서로 엇갈리지 않는다', () => {
+  const net = new Net(map, shapes.signals);
+  const ways = map.lanes
+    .filter(({ id }) => net.open[id] && net.lane(id).end.kind === 'edge')
+    .map(({ id, road }) => {
+      const strip = net.outside(net.lane(id));
+      return { road, line: [strip.spot(0, [0, 0, 0]), strip.spot(strip.length, [0, 0, 0])] as const };
+    });
+  expect(ways.length).toBeGreaterThan(50);
+  const crossed = ways.flatMap((a, i) => ways.slice(i + 1).filter((b) => a.road !== b.road && intersect(...a.line, ...b.line)).map((b) => [a.road, b.road]));
+  expect(crossed).toEqual([]);
+});
+
+describe('횡단보도를 밟고 선 다른 차', () => {
+  const net = new Net(map, shapes.signals);
+  /** 횡단보도를 지난 뒤로 한참 더 이어지는 차로 */
+  const lanes = map.lanes.map(({ id }) => net.lane(id)).filter(({ lines, zebras: [zebra], strip }) => zebra?.from > 4 && zebra.to < strip.length - 30 && lines.every((l) => l.s < zebra.from || l.s > zebra.to + 20));
+
+  /** 앞 범퍼가 횡단보도를 over만큼 밟고 v로 굴러가는 차가 6초 동안 나아간 거리. 처음 3초 동안은 사람이 있다. */
+  function roll(over: number, v: number, walkers: (busy: () => boolean) => Partial<Walkers>): [busy: number, free: number][] {
+    return lanes.slice(0, 12).map((lane) => {
+      const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
+      cars.most = 0;
+      const car = new Vehicle('sedan', '#ffffff', 1, 0.5);
+      car.chain.push({ strip: lane.strip, from: 0, lane, turn: null, claimed: false, alone: false });
+      car.s = lane.zebras[0].from + over - car.size.front;
+      car.speed = v;
+      car.settle();
+      cars.list.push(car);
+      const driver: Driver = { box: { x: car.x + 150, y: car.y, z: -50, heading: 0, ...BODY }, speed: 0, signal: null, idle: true };
+      const from = car.s;
+      let [time, busy] = [0, 0];
+      for (; time < 6; time += 0.05) {
+        cars.advance(0.05, time, driver, { ...NOBODY, ...walkers(() => time < 3) });
+        if (time < 3) busy = car.s - from;
+      }
+      return [busy, car.s - from];
+    });
+  }
+
+  it('조금 밟고 섰으면 건너는 사람을 마저 보내고 간다', () => {
+    const moved = roll(0.3, 1.5, (busy) => ({ crossing: busy }));
+    expect(moved.length).toBeGreaterThan(5);
+    expect(Math.max(...moved.map(([busy]) => busy))).toBeLessThan(0.4);
+    expect(Math.min(...moved.map(([, free]) => free))).toBeGreaterThan(3);
+  });
+
+  it('많이 들어가 섰으면 지나가되, 바로 앞에 사람이 있는 동안은 기다린다', () => {
+    const past = roll(3.2, 0, (busy) => ({ crossing: busy }));
+    expect(Math.min(...past.map(([busy]) => busy))).toBeGreaterThan(3);
+    const held = roll(3.2, 0, (busy) => ({ crossing: busy, inFront: busy }));
+    expect(Math.max(...held.map(([busy]) => busy))).toBeLessThan(0.1);
+    expect(Math.min(...held.map(([, free]) => free))).toBeGreaterThan(3);
   });
 });
 
@@ -194,10 +312,11 @@ describe('내 차와 맞닿을 듯 가까운 다른 차', () => {
       crowd.advance(TICK, time, driver);
       for (const car of crowd.cars.list) {
         const on = car.chain.find((piece) => piece.from < car.s && piece.from + piece.strip.length > car.s)!;
-        if (car.make === 'bus' || Math.hypot(car.x - x, car.y - y) < 40 || turning !== (on.turn?.turn.kind === 'left') || (!turning && (on.from > car.tail - 12 || car.speed < 3))) continue;
+        if (car.make === 'bus' || Math.hypot(car.x - x, car.y - y) < 40 || turning !== (on.turn?.turn.kind === 'left') || (!turning && (on.from > car.tail - 12 || on.from + on.strip.length < car.head + 50 || car.speed < 3))) continue;
         const box = spot(car);
         if (!box || crowd.cars.list.some((other) => other !== car && overlap(other.box, box, 4))) continue;
         driver.box = box;
+        leave(crowd, car);
         const seen = { touched: 0, apart: 0 };
         for (let t = 0; t < seconds; t += TICK) {
           crowd.advance(TICK, time + t, driver);
@@ -252,6 +371,42 @@ describe('내 차와 맞닿을 듯 가까운 다른 차', () => {
     });
     expect(seen).not.toBeNull();
     expect(seen!.touched).toBe(0);
+  });
+});
+
+describe('횡단보도를 조금 밟고 선 차 앞을 지나는 사람', () => {
+  it.each([0.4, 1.1, 2])('앞 범퍼가 %fm 들어와 있어도 닿지 않게 비켜 건넌다', (over) => {
+    const walks = new Walks(shapes.roads, shapes.signals, shapes.walls, shapes.terrain);
+    const some = walks.crossings.filter((c, i) => i % 7 === 0 && c.length > 9 && c.width > 3.5 && walks.usable(c)).slice(0, 14);
+    expect(some.length).toBeGreaterThan(8);
+    for (const crossing of some) {
+      for (const gate of crossing.gates) {
+        const people = new People(walks, shapes.walls, random(3));
+        people.most = 0;
+        const { line, length, width } = crossing;
+        const [a, b] = gate.end === 0 ? [line[0], line[line.length - 1]] : [line[line.length - 1], line[0]];
+        const way = Math.atan2(b[1] - a[1], b[0] - a[0]);
+        const [cos, sin] = [Math.cos(way), Math.sin(way)];
+        // 건너는 쪽의 오른쪽에서 와서 횡단보도 가장자리를 밟고 선 차
+        const off = width / 2 - over + BODY.front;
+        const box = { x: a[0] + cos * length * 0.4 + sin * off, y: a[1] + sin * length * 0.4 - cos * off, z: 0, heading: way + Math.PI / 2, ...BODY };
+        const done = new Set<Person>();
+        let [touched, sent] = [0, 0];
+        for (let time = 0; time < 45; time += 0.05) {
+          if (time > sent * 0.9 && sent < 12) {
+            const e = ((sent * 0.37) % 1) * (width - 1) - (width - 1) / 2;
+            const aim = 0.25 + ((sent * 0.61) % 1) * (width / 2 - 0.65);
+            people.list.push(Object.assign(new Person('adult', 1.1 + (sent % 4) * 0.12, 1.7, sent), { mode: 'cross', gate, side: gate.side, t: 0, e, aim, x: a[0] + sin * e, y: a[1] - cos * e, heading: way }));
+            sent++;
+          }
+          people.advance(0.05, 0, { box, speed: 0, signal: null, idle: false }, []);
+          if (people.hit(box)) touched++;
+          for (const person of people.list) if (person.mode !== 'cross') done.add(person);
+        }
+        expect(touched).toBe(0);
+        expect(done.size).toBe(sent);
+      }
+    }
   });
 });
 

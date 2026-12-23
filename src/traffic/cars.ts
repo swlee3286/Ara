@@ -10,10 +10,10 @@ import type { RoadIndex } from '../map/roads';
 import type { Pt3, Turn, TurnKind } from '../map/types';
 import type { Box, Walls } from '../map/walls';
 import { MAKES, pickMake, pickPaint, type Make } from './makes';
-import type { LaneStrip, Line, Net, Range, Strip, TurnStrip } from './strips';
+import { TIGHT, type LaneStrip, type Line, type Net, type Range, type Strip, type TurnStrip } from './strips';
 
-/** 운전자 둘레 이만큼(m) 안에 이만큼까지 달린다. */
-export const CROWD = { reach: 300, most: 20 };
+/** 운전자 둘레 이만큼(m) 안에 이만큼까지 달린다. 길이 적은 곳에서는 막히지 않게 큰길의 차로 every미터에 한 대꼴로만 달린다. */
+export const CROWD = { reach: 300, most: 45, every: 45 };
 /** 이보다 멀어진 차는 치운다(m). */
 const GONE = 330;
 /** 새 차는 운전자에게서 이만큼 떨어진 곳에 나타난다(m). 훤히 보이는 곳이면 아주 멀어야 한다. */
@@ -24,6 +24,10 @@ const BRAKE = { soft: 1.4, firm: 3, hard: 8 };
 const SHY = 0.7;
 /** 정지선에서 이만큼 멈춰 있어야 멈춘 것으로 친다(초). */
 const HALT = 0.9;
+/** 앞 범퍼가 정지선을 이만큼(m) 넘어야 지나간 것으로 친다. 선에 바짝 붙어 선 차가 적색에 그냥 가지 않게 한다. */
+const PASSED = 0.25;
+/** 앞 범퍼가 횡단보도를 이만큼까지(m) 밟고 서게 되었어도, 건너는 사람이 있으면 마저 보내고 간다. */
+const OVER = 2;
 /**
  * 앞차 뒤에 멈출 때 남기는 거리(m). 운전자의 차가 까닭 없이 서면 비켜 갈 수 있게 더 떨어진다(parked).
  * 중앙선을 넘어 비켜 오는 차와 마주치면 그 차가 제 차로로 돌아갈 자리를 남긴다(facing).
@@ -35,6 +39,10 @@ const FORESEE = 1.2;
 const POLITE = 18;
 /** 교차로 뒤 이만큼(m) 안에서는 차가 새로 나타나지 않는다. 교차로를 막 나온 차로 셈에 넣지 못하기 때문이다. */
 const CLEAR = 32;
+/** 차가 나타날 자리를 차로에서 이만큼마다 하나씩 잡는다(m). */
+const SPACE = 14;
+/** 교차로를 지나 설 때 꼬리 뒤에 남아야 하는 거리(m) */
+const ROOMY = 1.2;
 /** 교차로에서 오래 기다린 차에게는 이만큼(초)마다 먼저 갈 차례를 한 계단씩 올려 준다. */
 const PATIENCE = 10;
 /**
@@ -51,8 +59,6 @@ const PASS = { rest: 2.5, near: 6, gap: 0.45, short: 7, long: 24, ahead: 14, pac
 const RETREAT = { wait: 4, most: 5, pace: 1.1, gap: 0.9 };
 /** 앞길을 막은 것과 두는 틈(m). 서 있는 운전자의 차 때문에 wait초 동안 못 가면, 좁은 틈으로도 천천히 지나간다. 틈이 다시 넓어지고 last초 뒤에 평소대로 달린다. */
 const GAP = { easy: 0.2, slim: 0.09, wait: 6, last: 2.5, pace: 1.4 };
-/** 버스는 이보다 느리게 돌아야 하는(m/s) 좁은 모퉁이에서 옆 차로까지 쓸고 간다. */
-const TIGHT = 5.2;
 /** 교차로에서 시간을 어림할 때: 남이 빨리 오면 이만큼, 내가 느리게 지나가면 이만큼 [속도를 올리는 세기(m/s²), 낼 수 있는 빠르기의 몫] */
 const HASTY = [2.2, 1] as const;
 const LAZY = [1.3, 0.85] as const;
@@ -81,6 +87,8 @@ export interface Driver {
 export interface Walkers {
   /** 이 횡단보도에서 (x, y)를 지나려는 차가 사람을 기다려야 하는지 */
   crossing(zebra: number, x: number, y: number): boolean;
+  /** 이 횡단보도를 건너는 사람이 차의 바로 앞 reach(m) 안에 있는지 */
+  inFront(zebra: number, box: Box, reach: number): boolean;
 }
 
 /** 차가 지나는 길의 조각: 차로 하나, 교차로 안의 회전 하나, 지도 밖으로 이어진 길 */
@@ -287,7 +295,8 @@ export class Cars {
   /** 교차로마다 들어갈 차례를 얻은 차와 아직 다가가는 차 */
   private readonly claims = new Map<number, On[]>();
   private readonly coming = new Map<number, On[]>();
-  private me: Coming | null = null;
+  /** 운전자가 다가가거나 지나고 있는 교차로. 교차로 둘이 붙어 있으면 둘 다 들어 있다. */
+  private mine: Coming[] = [];
   /** 차로를 벗어나 있을 수 있는 차. 맨 앞은 운전자의 차이다. */
   private loose: Loose[] = [];
   /** 잠시 뒤에 가 있을 곳까지 늘린 운전자의 차 */
@@ -302,6 +311,8 @@ export class Cars {
   private parked = false;
   private wait = 0;
   private spots: { lane: number; s: number; x: number; y: number; weight: number }[] = [];
+  /** 둘레의 길에 이만큼까지 달릴 수 있다. */
+  private room = 0;
   private middle = { x: Infinity, y: Infinity };
 
   constructor(
@@ -316,7 +327,13 @@ export class Cars {
     this.list.length = 0;
     this.rest = 0;
     this.index();
-    for (let i = 0; i < this.most * 6 && this.list.length < this.most; i++) this.appear(driver, true);
+    this.survey(driver.box);
+    for (let i = 0; i < this.most * 6 && !this.full; i++) this.appear(driver, true);
+  }
+
+  /** 둘레가 이미 차로 찼는지 */
+  private get full(): boolean {
+    return this.list.length >= Math.min(this.most, this.room);
   }
 
   /** dt초 동안 달린다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */
@@ -343,17 +360,18 @@ export class Cars {
       else map.set(key, [item]);
     };
     for (const car of this.list) {
-      let waiting = false;
-      for (const piece of car.chain) {
+      let next = true;
+      for (const [i, piece] of car.chain.entries()) {
         const { from, turn, claimed } = piece;
         const under = from < car.head && endOf(piece) > car.tail;
         if (under) put(this.on, piece.strip, { car, piece });
         if (!turn) continue;
         if (from < car.head && endOf(piece) + WAKE > car.tail) put(this.leaving, turn.turn.from, { car, piece });
         if (claimed) put(this.claims, turn.turn.junction, { car, piece });
-        else if (!waiting) {
+        else if (next) {
           put(this.coming, turn.turn.junction, { car, piece });
-          waiting = true;
+          // 그다음 교차로까지 설 자리가 없으면 두 교차로를 한꺼번에 지나간다.
+          next = this.berth(car, i) < car.length + ROOMY;
         }
       }
     }
@@ -362,11 +380,10 @@ export class Cars {
   /** 운전자가 어느 교차로로 가고 있는지, 차를 세워 두었는지 살핀다. */
   private watch({ box, speed, signal, idle }: Driver, time: number, dt: number): void {
     // 교차로 안에서는 도로 위의 자리를 알 수 없으므로 들어가던 때부터 달린 거리로 어림한다.
-    const inside = this.me && this.me.left < 6 && this.me.left > -45 ? { ...this.me, left: this.me.left - speed * dt, speed: Math.max(1, speed) } : null;
+    this.mine = this.mine.filter(({ left }) => left < 6 && left > -45).map((it) => ({ ...it, left: it.left - speed * dt, speed: Math.max(1, speed) }));
     const own = loosen(null, box, speed);
     this.soon = loosen(null, { ...box, front: box.front + Math.max(0, speed) * FORESEE, back: box.back - Math.min(0, speed) * FORESEE }, speed);
     this.loose = [own, ...this.list.filter((car) => Math.abs(car.lean(car.head)) + Math.abs(car.lean(car.s)) > 0.2).map((car) => loosen(car, car.box, car.speed))];
-    this.me = inside;
     this.under = null;
     this.parked = this.queued = false;
     this.wanted = -1;
@@ -387,10 +404,11 @@ export class Cars {
     const { strip, end, lines } = this.net.lane(best.lane);
     if (signal && speed > 1) this.wanted = this.besides(best.lane).find((id) => lanes[id].index > lanes[best.lane].index === (signal === 'right')) ?? -1;
     const all = this.net.turnsAt[end.id].filter((t) => t.from === best.lane);
-    // 교차로를 막 나왔으면 뒤 범퍼가 빠질 때까지는 그 교차로에 있는 것으로 본다.
-    if (speed >= 0.8 && (!inside || inside.junction === end.id || best.s > box.front + box.back + 2)) {
+    // 교차로를 막 나왔으면 뒤 범퍼가 빠질 때까지는 그 교차로에도 있는 것으로 본다.
+    if (best.s > box.front + box.back + 2) this.mine = this.mine.filter((it) => it.junction === end.id);
+    if (speed >= 0.8) {
       const side = all.filter((t) => (signal === 'left' ? t.kind === 'left' || t.kind === 'uturn' : signal === 'right' ? t.kind === 'right' : t.kind === 'straight' || t.kind === 'merge'));
-      this.me = { junction: end.id, turns: side.length ? side : all, left: strip.length - best.s, speed };
+      this.mine = [...this.mine.filter((it) => it.junction !== end.id), { junction: end.id, turns: side.length ? side : all, left: strip.length - best.s, speed }];
     }
     // 신호나 앞차 때문에 서 있는 것이면 뒤에서 기다린다.
     const kind = all.find((t) => t.kind === 'straight')?.kind ?? all[0]?.kind ?? 'straight';
@@ -483,7 +501,7 @@ export class Cars {
       let open = true;
       for (const line of lane.lines) {
         const at = from + line.s;
-        if (at - 0.1 < head) continue;
+        if (at + PASSED < head) continue;
         if (line.junction >= 0) gate = Math.min(gate, at);
         if (this.passes(car, line, at, line.junction >= 0 && turning ? turning.turn!.turn.kind : 'straight', time)) continue;
         stop(at - SHY);
@@ -491,8 +509,16 @@ export class Cars {
       }
       for (const { id, from: near, to } of lane.zebras) {
         const edge = from + near;
-        if (edge < head) continue;
         if (edge > head + sight) break;
+        if (edge < head) {
+          // 이미 횡단보도를 밟고 있다. 거의 들어서지 않았으면 건너는 사람을 다 보내고, 더 들어갔으면 바로 앞의 사람만 기다린다.
+          car.spot((edge + from + to) / 2, this.p);
+          const early = head - edge + (v * v) / (2 * BRAKE.hard) < OVER;
+          if (head > from + to || !(early ? walkers.crossing(id, this.p[0], this.p[1]) : walkers.inFront(id, car.box, 0.8 + v * 0.8))) continue;
+          stop(head);
+          open = false;
+          continue;
+        }
         const line = lane.lines.find((l) => l.s <= near && near - l.s < 9);
         const before = line && from + line.s > head ? from + line.s : edge;
         // 지나가서 온전히 설 자리가 없으면 횡단보도 위에 걸쳐 서지 않고 앞에서 기다린다. 그러다 꼬리로 교차로를 막게 되면 그냥 지나간다.
@@ -518,7 +544,8 @@ export class Cars {
       if (!turning.claimed) stop(gate - SHY);
       if (turning.claimed || !open || room >= 3) continue;
       if (turning.alone) car.asks = !this.cutsAcross(car, turning.from, endOf(turning)) && this.roomAfter(car, i + 1, time, 0);
-      else if (car.still > LET.after) car.asks = (car.still - LET.after) % LET.every < LET.last;
+      // 신호를 받은 차는 녹색인 동안만 기다려 주면 되므로 줄곧 부탁한다.
+      else if (car.still > LET.after) car.asks = lane.lines.some((l) => l.ask && l.junction === turning.turn!.turn.junction) || (car.still - LET.after) % LET.every < LET.last;
     }
     return clamp(a, -BRAKE.hard, pull);
   }
@@ -547,12 +574,12 @@ export class Cars {
       const first = other.due(endOf(its), HASTY);
       if (gap < POLITE && (first < soon || (first === soon && other.plate < car.plate))) trail(gap, other.speed);
     }
-    const { me } = this;
-    const their = me?.junction === turn.junction && !this.behind(car) ? me.turns.find((t) => t.to === turn.to && t.from !== turn.from) : null;
-    if (their) {
+    const me = this.behind(car) ? undefined : this.mine.find((it) => it.junction === turn.junction);
+    const their = me?.turns.find((t) => t.to === turn.to && t.from !== turn.from);
+    if (me && their) {
       const { front, back } = this.loose[0].box;
-      const gap = left - (me!.left + this.net.turn(their.id).strip.length) - front - back;
-      if (gap > -7 && gap < POLITE) trail(gap, me!.speed);
+      const gap = left - (me.left + this.net.turn(their.id).strip.length) - front - back;
+      if (gap > -7 && gap < POLITE) trail(gap, me.speed);
     }
     return a;
   }
@@ -560,7 +587,7 @@ export class Cars {
   /** 다음에 갈 곳을 다른 쪽으로 바꾼다. */
   private reroute(car: Vehicle, i: number): void {
     const { chain } = car;
-    const ways = this.net.exits[chain[i].lane!.id].filter((t) => t !== chain[i + 1].turn!.turn);
+    const ways = this.waysOf(car, chain[i].lane!.id).filter((t) => t !== chain[i + 1].turn!.turn);
     if (!ways.length) return;
     chain.splice(i + 1, Infinity, onTurn(this.net.turn(this.choose(car, ways).id), endOf(chain[i]), car.make));
     this.plan(car);
@@ -880,9 +907,10 @@ export class Cars {
       const own = theirs && net.clash(turn, its.turn!.turn);
       if (own && other.asks && mine < 11 && other.still > car.still) return false;
       if (!own || other.speed < 1 || other.due(its.from + theirs[0], HASTY) > clear(own) + 1) continue;
-      // 그사이 갈 쪽을 바꾼 차는 이 길로 오지 않는다.
+      // 그사이 갈 쪽을 바꾼 차는 이 길로 오지 않는다. 그 앞의 교차로에서 신호에 멈출 차도 마찬가지이다.
       const at = other.chain.indexOf(its);
-      if (at >= 0 && this.rank(other, at, time) > mine) return false;
+      const held = other.chain.findIndex((p) => p.turn && !p.claimed);
+      if (at >= 0 && (held === at || this.order(other, held, time) > 1) && this.rank(other, at, time) > mine) return false;
     }
     if (this.mindful(car, i, time)) return false;
     if (this.cutsAcross(car, piece.from - 4, piece.from + strip.length + 3)) return false;
@@ -898,10 +926,11 @@ export class Cars {
 
   /** i번째 조각(회전)을 지나는 동안 운전자의 차가 그 길로 들어올 것 같은지 */
   private mindful(car: Vehicle, i: number, time: number): boolean {
-    const { me, net } = this;
+    const { net } = this;
     const piece = car.chain[i];
     const { turn, junction } = piece.turn!;
-    if (me?.junction !== junction.id || (this.behind(car) && me.turns.some((t) => t.from === turn.from))) return false;
+    const me = this.mine.find((it) => it.junction === junction.id);
+    if (!me || (this.behind(car) && me.turns.some((t) => t.from === turn.from))) return false;
     // 녹색이면 다른 길에서 오는 운전자는 멈춘다. 같은 길의 옆 차로는 나와 함께 녹색이다.
     const green = me.left >= 0 && this.rank(car, i, time) >= 11;
     return me.turns.some((t) => {
@@ -956,10 +985,20 @@ export class Cars {
     return false;
   }
 
+  /** i번째 조각(회전)을 지난 차로에서 그다음 교차로나 신호 앞까지 설 수 있는 길이(m). 그 앞에서 걸릴 것이 없으면 끝이 없다. */
+  private berth({ chain }: Vehicle, i: number): number {
+    const lane = chain[i + 1]?.lane;
+    if (!lane) return Infinity;
+    const after = chain[i + 2]?.turn;
+    const hold = after ? this.net.hold(after.turn) : -1;
+    if (hold < 0 && !lane.lines.length) return Infinity;
+    return Math.min(lane.strip.length - Math.max(0, hold), ...lane.lines.filter((l) => l.ask || l.rule === 'stop').map((l) => l.s)) - SHY;
+  }
+
   /** 교차로를 지난 차로에 꼬리까지 들어갈 자리가 있는지. 차로가 짧으면 그다음 교차로에도 함께 들어갈 수 있어야 한다. */
   private roomAfter(car: Vehicle, i: number, time: number, depth: number): boolean {
     const { chain } = car;
-    const need = car.length + 1.2;
+    const need = car.length + ROOMY;
     const { turn, junction } = chain[i].turn!;
     const next = chain[i + 1];
     if (!next?.lane) return true;
@@ -975,12 +1014,10 @@ export class Cars {
     }
     const { under } = this;
     if (under?.lane === next.lane.id && !this.behind(car) && under.tail + under.speed ** 2 / 5 - (this.parked ? KEEP.parked : KEEP.driver) < need + taken) return false;
+    if (this.berth(car, i) >= need + taken) return true;
     const after = chain[i + 2];
-    const hold = after?.turn ? this.net.hold(after.turn.turn) : -1;
-    const lines = next.lane.lines;
+    const { lines } = next.lane;
     const kind = after?.turn?.turn.kind ?? 'straight';
-    const free = Math.min(next.strip.length - Math.max(0, hold), ...lines.filter((l) => l.ask || l.rule === 'stop').map((l) => l.s)) - SHY;
-    if (free >= need + taken || (hold < 0 && !lines.length)) return true;
     if (taken || depth > 2 || !after?.turn) return !taken && !after?.turn;
     if (lines.some((l) => (l.ask ? l.ask(kind, time) !== 'go' : l.rule === 'stop'))) return false;
     if (!after.claimed && !this.mayEnter(car, i + 2, time, depth + 1)) return false;
@@ -1029,13 +1066,20 @@ export class Cars {
         continue;
       }
       if (!last.lane) return;
-      const ways = net.exits[last.lane.id];
+      const ways = this.waysOf(car, last.lane.id);
       if (!ways.length) {
-        chain.push({ strip: net.outside(last.lane, true), from, lane: null, turn: null, claimed: false, alone: false });
+        chain.push({ strip: net.outside(last.lane), from, lane: null, turn: null, claimed: false, alone: false });
         return;
       }
       chain.push(onTurn(net.turn(this.choose(car, ways).id), from, car.make));
     }
+  }
+
+  /** 차로에서 고를 수 있는 회전 */
+  private waysOf({ make }: Vehicle, lane: number): readonly Turn[] {
+    const { exits, forBus } = this.net;
+    // 다른 차를 비켜 가느라 버스가 다니지 않는 차로로 들어섰으면 어디로든 나간다.
+    return make === 'bus' && forBus.open[lane] ? forBus.ways[lane] : exits[lane];
   }
 
   /** 갈림길에서 갈 쪽. 큰길을 좋아하고, 버스는 좁은 모퉁이를 피한다. */
@@ -1067,15 +1111,16 @@ export class Cars {
       if (over || Math.hypot(car.x - x, car.y - y) > GONE) list.splice(i, 1);
     }
     this.wait -= dt;
-    if (this.wait > 0 || list.length >= this.most) return;
+    if (this.wait > 0) return;
     this.wait = 0.25;
+    if (Math.hypot(x - this.middle.x, y - this.middle.y) > 40) this.survey(driver.box);
+    if (this.full) return;
     this.index();
     this.appear(driver, false);
   }
 
   /** 차 한 대가 나타난다. first이면 아직 아무도 보지 않은 때이다. */
   private appear({ box }: Driver, first: boolean): boolean {
-    if (Math.hypot(box.x - this.middle.x, box.y - this.middle.y) > 40) this.survey(box);
     const { spots, random, net } = this;
     if (!spots.length) return false;
     const [c, s] = [Math.cos(box.heading), Math.sin(box.heading)];
@@ -1089,6 +1134,7 @@ export class Cars {
       if (!first && d < APPEAR.seen && !this.walls.between([box.x, box.y], [spot.x, spot.y])) continue;
       const lane = net.lane(spot.lane);
       const make = pickMake(random, lane.road);
+      if (make === 'bus' && !net.forBus.open[lane.id]) continue;
       const car = new Vehicle(make, pickPaint(random, make), Math.floor(random() * 1e6), random());
       car.chain.push(onLane(lane, 0));
       car.s = spot.s;
@@ -1115,10 +1161,11 @@ export class Cars {
     return lines.every((l) => l.s < car.tail || l.s > car.head + 1) && zebras.every((z) => z.to < car.tail - 0.5 || z.from > car.head + 1);
   }
 
-  /** 둘레의 차로에서 차가 나타날 만한 자리를 모은다. */
+  /** 둘레의 차로에서 차가 나타날 만한 자리를 모으고, 몇 대나 달릴 만한지 어림한다. */
   private survey({ x, y }: Box): void {
     this.middle = { x, y };
     this.spots = [];
+    let wide = 0;
     const p: Pt3 = [0, 0, 0];
     const { net } = this;
     for (const lane of net.map.lanes) {
@@ -1129,11 +1176,14 @@ export class Cars {
       const { strip, road } = net.lane(lane.id);
       const weight = { secondary: 1, tertiary: 0.7, residential: 0.16, unclassified: 0.16 }[road.cls];
       const { kind } = net.map.junctions[lane.dir === 1 ? road.from : road.to];
-      for (let s = kind === 'cross' || kind === 'merge' ? CLEAR + 5 : 8; s < strip.length - 6; s += 14) {
+      for (let s = kind === 'cross' || kind === 'merge' ? CLEAR + 5 : 8; s < strip.length - 6; s += SPACE) {
         strip.spot(s, p);
-        if (Math.hypot(p[0] - x, p[1] - y) < CROWD.reach + 45) this.spots.push({ lane: lane.id, s, x: p[0], y: p[1], weight });
+        const d = Math.hypot(p[0] - x, p[1] - y);
+        if (d < CROWD.reach + 45) this.spots.push({ lane: lane.id, s, x: p[0], y: p[1], weight });
+        if (d < CROWD.reach) wide += SPACE * weight;
       }
     }
+    this.room = wide / CROWD.every;
   }
 
   private readonly p: Pt3 = [0, 0, 0];

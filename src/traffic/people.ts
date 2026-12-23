@@ -35,6 +35,8 @@ const PAIRS = 0.22;
 /** 사람 몸의 반지름과, 서 있는 차와 두는 틈(m) */
 const BODY = 0.25;
 const SHY = 0.3;
+/** 횡단보도에 걸쳐 선 차를 이만큼(m) 앞에서부터 비켜 걷는다. */
+const EARLY = 3.5;
 /** 기둥을 비켜 도는 거리: 이만큼(m) 앞에서부터 몸과 기둥 사이를 이만큼 띄운다. */
 const POST = { near: 1.1, gap: 0.08 };
 /** 차가 이만큼(초) 안에 올 곳으로는 발을 내딛지 않는다. */
@@ -193,6 +195,17 @@ export class People implements Walkers {
       if (mode !== 'cross' && !(mode === 'wait' && this.ready(person))) return false;
       const gap = project(crossing, gate!.end, x, y)[0] - (mode === 'cross' ? person.t : -0.4);
       return gap > -YIELD.past && gap < YIELD.near;
+    });
+  }
+
+  inFront(zebra: number, { x, y, heading, front, side }: Box, reach: number): boolean {
+    const crossing = this.crossings.get(zebra);
+    const [cos, sin] = [Math.cos(heading), Math.sin(heading)];
+    return ((crossing && this.onCrossing.get(crossing)) ?? []).some(({ mode, speed, x: px, y: py }) => {
+      const [dx, dy] = [px - x, py - y];
+      const ahead = dx * cos + dy * sin - front;
+      // 걷고 있는 사람은 곧 차 앞으로 올 수 있어 조금 더 넓게 본다.
+      return mode === 'cross' && ahead > -0.5 && ahead < reach && Math.abs(dx * sin - dy * cos) < side + BODY + (speed > 0.3 ? 1 : SHY);
     });
   }
 
@@ -521,11 +534,11 @@ export class People implements Walkers {
       // 차를 돌아가느라 횡단보도 밖에 있는 사람은 그대로 간다.
       if (Math.abs(person.aim) <= crossing.width / 2) person.aim = clamp(person.aim + (other.e > person.e ? -0.02 : 0.02), 0.1, rimOf(crossing));
     }
+    this.goAround(person);
     const danger = this.barred(person, v);
     if (danger === 'wait') {
       v = 0;
       person.halt += dt;
-      if (person.halt > 1.2) this.goAround(person);
     } else {
       person.halt = 0;
       if (danger === 'run') v *= 1.5;
@@ -535,7 +548,8 @@ export class People implements Walkers {
     const beside = Math.abs(person.e) > half && Math.abs(person.aim) <= half;
     if (beside && person.t > -0.5) v = Math.min(v, 0.05);
     person.t += v * dt;
-    person.e = toward(person.e, person.aim, dt * (beside || person.halt > 1.2 ? 0.8 : 0.35 * Math.min(1, v)));
+    const e = toward(person.e, person.aim, dt * (beside || person.halt > 0 ? 0.8 : 0.5 * Math.min(1, v)));
+    if (!this.sidesInto(person, e)) person.e = e;
 
     // 인도의 걸을 수 있는 폭 안까지 들어간 뒤에 돌아 걷는다.
     const there = crossing.gates[1 - gate!.end];
@@ -552,18 +566,32 @@ export class People implements Walkers {
     return v;
   }
 
-  /** 횡단보도에 서 있는 차를 앞이나 뒤로 돌아간다. */
+  /** 횡단보도에 걸쳐 선 차가 앞에 있으면 그 앞이나 뒤로 비켜 걷는다. */
   private goAround(person: Person): void {
     const { crossing, end } = person.gate!;
-    const near = this.hazards.find((hazard) => hazard.speed < 0.3 && away(hazard, person.x, person.y) < BODY + SHY + 1);
-    if (!near) return;
-    const { box, cos, sin } = near;
-    const across = [box.front, -box.back].flatMap((f) => [box.side, -box.side].map((r) => project(crossing, end, box.x + cos * f + sin * r, box.y + sin * f - cos * r)[1]));
-    const room = BODY + SHY + 0.15;
-    const [low, high] = [Math.min(...across) - room, Math.max(...across) + room];
-    const most = crossing.width / 2 + 3;
-    const ways = [low, high].filter((e) => Math.abs(e) < most).sort((a, b) => Math.abs(a - person.e) - Math.abs(b - person.e));
-    if (ways.length) person.aim = ways[0];
+    const { x, y, t } = person;
+    for (const { box, cos, sin, speed } of this.hazards) {
+      if (speed > 0.3 || Math.abs(box.x - x) > 10 || Math.abs(box.y - y) > 10 || Math.abs(box.z) > 1.5) continue;
+      const corners = [box.front, -box.back].flatMap((f) => [box.side, -box.side].map((r) => project(crossing, end, box.x + cos * f + sin * r, box.y + sin * f - cos * r)));
+      const [along, across] = [0, 1].map((axis) => corners.map((corner) => corner[axis]));
+      if (Math.max(...along) < t - BODY || Math.min(...along) > t + EARLY) continue;
+      const room = BODY + SHY + 0.15;
+      const [low, high] = [Math.min(...across) - room, Math.max(...across) + room];
+      if (person.aim <= low || person.aim >= high) continue;
+      const most = crossing.width / 2 + 3;
+      const ways = [low, high].filter((e) => Math.abs(e) < most).sort((a, b) => Math.abs(a - person.e) - Math.abs(b - person.e));
+      if (ways.length) person.aim = ways[0];
+    }
+  }
+
+  /** 옆으로 e까지 비끼면 곁에 있는 차에 닿는지 */
+  private sidesInto({ gate, x, y, t }: Person, e: number): boolean {
+    placeAcross(gate!, t, e, Q);
+    return this.hazards.some((hazard) => {
+      if (Math.abs(hazard.box.x - x) > 10 || Math.abs(hazard.box.y - y) > 10 || Math.abs(hazard.box.z) > 1.5) return false;
+      const next = away(hazard, Q[0], Q[1]);
+      return next < BODY + SHY / 2 && next < away(hazard, x, y);
+    });
   }
 
   /** 신호 없는 횡단보도로 다가오는 차가 없는지. 멈춘 차는 기다려 주는 것으로 본다. */

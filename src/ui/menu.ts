@@ -5,6 +5,7 @@ import { button, el, find } from './dom';
 import { face } from './family';
 import { MODES, type Mode } from './mode';
 import type { Picture } from './quality';
+import type { Loudness } from './sound';
 import { NAME } from './title';
 
 export type Page = 'start' | 'pause';
@@ -47,6 +48,8 @@ export interface MenuActions {
   quit: () => void;
   /** 처음 화면으로 */
   home: () => void;
+  /** 엔진과 바람, 알림 같은 소리의 크기 */
+  sound: { loudness: Loudness };
   /** 안내 음성을 켰는지, 이 컴퓨터에서 소리를 낼 수 있는지 */
   voice: { on: boolean; readonly able: boolean };
   /** 그림을 얼마나 곱게 그릴지 */
@@ -63,6 +66,13 @@ const PICTURES: [Picture, string][] = [
   ['middle', '보통'],
   ['low', '낮음'],
   ['least', '최하'],
+];
+
+const SOUNDS: [Loudness, string][] = [
+  ['off', '끄기'],
+  ['low', '작게'],
+  ['middle', '보통'],
+  ['high', '크게'],
 ];
 
 const KEYS: [string[], string][] = [
@@ -119,6 +129,7 @@ export class Menu {
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
         el('div', { className: others.length % 2 ? 'buttons' : 'buttons pairs' }, ...first, ...others),
         this.pictures(),
+        this.sounds(),
         this.voices(),
         keyList(),
       ),
@@ -220,6 +231,12 @@ export class Menu {
   private pictures(): HTMLElement {
     const { actions } = this;
     return this.row('그림', PICTURES, () => actions.picture, (picture) => (actions.picture = picture), () => actions.report);
+  }
+
+  /** 소리의 크기. 고르면 그 크기로 한 번 들려준다. */
+  private sounds(): HTMLElement {
+    const { sound } = this.actions;
+    return this.row('소리', SOUNDS, () => sound.loudness, (loudness) => (sound.loudness = loudness), () => '');
   }
 
   private voices(): HTMLElement {

@@ -258,6 +258,7 @@ async function main(): Promise<void> {
       openMenu();
     },
     home,
+    sound: drive.sound,
     voice: drive.voice,
     get picture() {
       return drive.picture;
@@ -346,7 +347,11 @@ async function main(): Promise<void> {
     else openMenu('pause', '3D 그림이 끊겨서 다시 열었어요. 달리던 자리에서 이어집니다.');
   } else {
     drive.place(start ?? anywhere(map, starts));
-    title(() => chooseDriver(start ? home : chooseStart));
+    title(() => {
+      chooseDriver(start ? home : chooseStart);
+      // 소리를 만드는 동안 화면이 멈칫하지 않게, 다음 화면이 그려진 뒤에 만든다.
+      void painted().then(() => drive.sound.wake());
+    });
   }
   Object.assign(window, { ara: { map, drive, starts, courses } });
 }
