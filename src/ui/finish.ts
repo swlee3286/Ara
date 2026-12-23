@@ -30,7 +30,7 @@ import {
   type Texture,
   type WebGLRenderer,
 } from 'three';
-import { BRIGHT, DAYLIGHT, glsl, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
+import { BRIGHT, COMPARE, DAYLIGHT, glsl, LIGHTS, SHADOWS, sunDirection, type Light } from '../map/light';
 import { LAYER, PAINT } from '../map/mesh';
 import { random } from '../map/random';
 import { SunShadow } from '../map/shadow';
@@ -165,6 +165,7 @@ export class CabinLight {
       uniforms: { probeMap: probe.map, probeFrom: probe.from, way, glow },
       vertexShader: `
         attribute vec2 cell;
+        ${COMPARE}
         uniform highp sampler2DShadow probeMap;
         uniform mat4 probeFrom;
         uniform vec3 way;
@@ -172,7 +173,7 @@ export class CabinLight {
         void main() {
           float facing = max(dot(normal, way), 0.0);
           vec3 q = (probeFrom * vec4(position + normal * 0.012, 1.0)).xyz;
-          vOpen = facing > 0.0 ? facing * textureLod(probeMap, vec3(q.xy, q.z - 0.0005), 0.0) : 0.0;
+          vOpen = facing > 0.0 ? facing * closer(probeMap, vec3(q.xy, q.z - 0.0005)) : 0.0;
           gl_PointSize = 1.0;
           gl_Position = vec4(cell, 0.0, 1.0);
         }`,
@@ -295,7 +296,7 @@ export function carSkin(light: Light, ride: Ride, { open, indoors, sunny = true 
         vec3 q = (cabinFrom * vec4(p + n * 0.005, 1.0)).xyz;
         if (q.x <= 0.0 || q.x >= 1.0 || q.y <= 0.0 || q.y >= 1.0) return 1.0;
         const vec2 t = vec2(0.7, 0.3) / ${DENSITY}.0;
-        return 0.5 * (textureLod(cabinMap, vec3(q.xy + t, q.z - 0.0002), 0.0) + textureLod(cabinMap, vec3(q.xy - t, q.z - 0.0002), 0.0));
+        return 0.5 * (closer(cabinMap, vec3(q.xy + t, q.z - 0.0002)) + closer(cabinMap, vec3(q.xy - t, q.z - 0.0002)));
       }
 
       ${indoors ? OUTSIDE : ''}

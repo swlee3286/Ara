@@ -84,6 +84,9 @@ export class Drive {
     },
   ) {
     const context = canvas.getContext('webgl2', { alpha: false, antialias: true, stencil: true, powerPreference: 'high-performance' }) ?? undefined;
+    // 세 점의 값이 모두 같을 때만 flat을 쓰므로 어느 점의 값을 쓰든 같다. 첫 점의 값을 쓰게 해야 윈도우에서 삼각형마다 셈을 더 하지 않는다.
+    const flat = context?.getExtension('WEBGL_provoking_vertex') as { provokingVertexWEBGL(mode: number): void; FIRST_VERTEX_CONVENTION_WEBGL: number } | null | undefined;
+    flat?.provokingVertexWEBGL(flat.FIRST_VERTEX_CONVENTION_WEBGL);
     this.renderer = new WebGLRenderer({ canvas, context });
     this.renderer.autoClear = false;
     this.renderer.setClearColor(HORIZON);

@@ -30,8 +30,18 @@ export const BRIGHT: Record<'sun' | 'sky' | 'bounce', Rgb> = {
 const up = sunDirection().z;
 export const SHADED = BRIGHT.sky.map((v, i) => v / (v + BRIGHT.sun[i] * up)) as unknown as Rgb;
 
-/** 그림자 지도를 보는 셰이더 조각 */
+/**
+ * 그림자 지도를 보는 셰이더 조각.
+ * 윈도우의 브라우저는 셰이더를 Direct3D의 말로 바꿔 쓰는데, 꼭짓점 셰이더에서 그림자 지도를 textureLod로 읽으면 바꾸지 못하고 3D 그림 전체를 꺼 버린다.
+ * 그래서 그림자 지도는 언제나 여기의 closer로만 읽는다. 기운 정도를 0으로 주는 textureGrad는 어디서나 되고, 가장 고운 그림을 읽는다.
+ */
+export const COMPARE = /* glsl */ `
+/** 그림자 지도의 q.xy에 적힌 것이 q.z보다 해에 가깝지 않은 정도 */
+float closer(sampler2DShadow map, vec3 q) {
+  return textureGrad(map, q, vec2(0.0), vec2(0.0));
+}`;
 export const SHADOWS = /* glsl */ `
+${COMPARE}
 uniform sampler2DShadow shadowMap;
 uniform mat4 shadowFrom;
 /** 그림자 지도의 가운데(x, y)와 한 칸의 크기 */
@@ -41,8 +51,8 @@ const float REACH = ${REACH.toFixed(1)};
 float uncovered(sampler2DShadow map, vec3 q, float grain) {
   vec2 t = vec2(0.94, 0.34) * grain;
   q.z -= 0.0002;
-  return 0.25 * (textureLod(map, vec3(q.xy - t, q.z), 0.0) + textureLod(map, vec3(q.xy + t, q.z), 0.0)
-    + textureLod(map, vec3(q.x + t.y, q.y - t.x, q.z), 0.0) + textureLod(map, vec3(q.x - t.y, q.y + t.x, q.z), 0.0));
+  return 0.25 * (closer(map, vec3(q.xy - t, q.z)) + closer(map, vec3(q.xy + t, q.z))
+    + closer(map, vec3(q.x + t.y, q.y - t.x, q.z)) + closer(map, vec3(q.x - t.y, q.y + t.x, q.z)));
 }
 /** 햇빛이 드는 정도. 그늘이면 0 */
 float sunlit(vec3 spot, vec3 n) {
