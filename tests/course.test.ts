@@ -6,6 +6,7 @@ import { Guide, type Goal } from '../src/course/guide';
 import { Router, type Route } from '../src/course/route';
 import { along, bezier, dist, nearest, wrapAngle } from '../src/map/geom';
 import { random } from '../src/map/random';
+import { speedParts } from '../src/map/marks';
 import { buildShapes } from '../src/map/shapes';
 import { Surface } from '../src/car/surface';
 import type { MapData, Pt, Pt3 } from '../src/map/types';
@@ -102,6 +103,21 @@ describe('길 찾기', () => {
 });
 
 describe('안내', () => {
+  it('달리던 길에서 옆길로 빠지는 곳은 조금만 꺾여도 알려 준다', () => {
+    let count = 0;
+    for (const { a, b, route } of pairs) {
+      route.legs.forEach(({ road, dir, turn }, i) => {
+        const next = route.legs[i + 1];
+        if (!turn || !next || !roads[next.road].link || roads[road].link) return;
+        const stays = map.turns.some((t) => lanes[t.from].road === road && lanes[t.from].dir === dir && lanes[t.to].road !== next.road);
+        if (!stays) return;
+        expect(route.steps.find((s) => s.leg === i)?.kind, `${label(a)} → ${label(b)} ${road}→${next.road}`).toMatch(/left|right|exit/i);
+        count++;
+      });
+    }
+    expect(count).toBeGreaterThan(10);
+  });
+
   it('꺾기 300m 전과 100m 전에 미리 말하고, 도착하면 마친다', () => {
     let [far, near] = [0, 0];
     for (const { a, b, route } of pairs.slice(0, 70)) {
@@ -200,6 +216,40 @@ describe('안내', () => {
     expect(tried).toBeGreaterThan(20);
   });
 
+  it('똑바로 가는 동안 제한속도가 낮아지는 곳은 미리 말한다', () => {
+    let count = 0;
+    for (const { a, b, route } of pairs.slice(0, 70)) {
+      const name = `${label(a)} → ${label(b)}`;
+      const heard: string[] = [];
+      const said: { text: string; at: number }[] = [];
+      const guide = new Guide(router, index, (t) => heard.push(t));
+      guide.begin({ ...goalOf(b), name: '도착할 곳' }, a);
+      ride(guide, route.path, 0, route.length, 11, said, heard);
+      const calls = said.filter(({ text }) => /앞부터 (어린이보호구역입니다|제한속도가)/.test(text));
+      let last = { speed: 0, school: false };
+      /** 돌고 나온 자리와 앞에서 낮아진 자리. 이만큼은 지나야 다시 미리 말할 틈이 있다. */
+      let busy = 0;
+      for (const { from, to, s0, s1, road, turn } of route.legs) {
+        for (let d = from; d < to; d += 2) {
+          const s = s0 + ((s1 - s0) * (d - from)) / (to - from);
+          const part = speedParts(roads[road]).find((p) => s >= p.from && s <= p.to)!;
+          const now = { speed: part.speed, school: roads[road].zones.some(([x, y]) => s >= x && s <= y) };
+          if (last.speed && (now.speed <= last.speed - 10 || (now.school && !last.school))) {
+            if (d - busy > 150 && route.length - d > 60) {
+              const call = calls.find(({ at }) => d - at < 158 && d - at > 30);
+              expect(call?.text, `${name} ${Math.round(d)}m`).toContain(now.school ? '어린이보호구역' : `시속 ${now.speed}킬로미터입니다`);
+              count++;
+            }
+            busy = d;
+          }
+          last = now;
+        }
+        if (turn && turn.kind !== 'straight' && turn.kind !== 'merge') busy = to + 20;
+      }
+    }
+    expect(count).toBeGreaterThan(40);
+  });
+
   it('도로의 제한속도를 알려 주고, 어린이보호구역에 들어서면 말한다', () => {
     const heard: string[] = [];
     const guide = new Guide(router, index, (t) => heard.push(t));
@@ -215,7 +265,8 @@ describe('안내', () => {
     expect(limits.at(-1)).toBe(30);
     expect(guide.school).toBe(true);
     const school = '어린이보호구역입니다. 시속 30킬로미터 이하로 달리세요.';
-    expect(heard).toEqual([school]);
+    // 들어서기 전에 한 번만 미리 말한다.
+    expect(heard).toEqual([expect.stringMatching(/^(\d+미터|바로) 앞부터 어린이보호구역입니다\. 시속 30킬로미터 이하로 달리세요\.$/)]);
     // 보호구역 안에서 안내를 시작하면 길을 먼저 말하고 조금 있다가 말한다.
     const [at, end] = [along(lane.pts, road.zones[0][0] + 10), along(lane.pts, Infinity)];
     const inside = { x: at.p[0], y: at.p[1], z: at.p[2], heading: at.heading };

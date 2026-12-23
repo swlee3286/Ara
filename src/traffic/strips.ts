@@ -6,7 +6,7 @@
 import { along, bezier, dist, lengthOf, nearest, wrapAngle } from '../map/geom';
 import { speedParts } from '../map/marks';
 import type { Junction, Lane, MapData, Pt3, Road, StopLine, Turn } from '../map/types';
-import { permission, ROOM, type Signal } from './signals';
+import { asker, ROOM, type Ask, type Signal } from './signals';
 
 /** 자르는 간격(m) */
 const STEP = 1;
@@ -98,7 +98,7 @@ export interface Line {
   /** 교차로 번호. 도로 중간이면 -1 */
   junction: number;
   /** 그때 이쪽으로 가도 되는지. 신호가 없으면 null */
-  ask: ((kind: Turn['kind'], time: number) => ReturnType<typeof permission>) | null;
+  ask: Ask | null;
 }
 
 /** 차로가 지나는 횡단보도 */
@@ -203,7 +203,7 @@ export class Net {
     const place = (s: number) => nearest(pts, along(road.pts, s).p).s;
     const lines = stopLines
       .filter((l) => l.road === road.id && l.dir === dir)
-      .map((l): Line => ({ s: place(l.s), rule: l.rule, junction: l.junction, ask: l.rule === 'signal' ? this.asker(l) : null }))
+      .map((l): Line => ({ s: place(l.s), rule: l.rule, junction: l.junction, ask: asker(this.signals, l) }))
       .sort((a, b) => a.s - b.s);
     const zebras = crosswalks
       .flatMap((c, id): Zebra[] => {
@@ -213,12 +213,6 @@ export class Net {
       })
       .sort((a, b) => a.from - b.from);
     return { id: lane.id, strip: new Strip(pts, true, limit), lane, road, end: junctions[dir === 1 ? road.to : road.from], lines, zebras };
-  }
-
-  private asker({ road, dir, junction, s }: StopLine): Line['ask'] {
-    const signal = this.signals.find((g) => (junction >= 0 ? g.junction === junction : g.junction < 0 && g.walks.some((w) => w.crosswalks.some((c) => c.road === road && Math.abs(c.s - s) < 10))));
-    const approach = signal?.approaches.find((a) => a.road === road && a.dir === dir);
-    return signal && approach ? (kind, time) => permission(signal, approach, kind, time) : null;
   }
 
   private makeTurn(turn: Turn): TurnStrip {

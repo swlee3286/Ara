@@ -318,9 +318,11 @@ export class Router {
       }
       const { junction: id, kind: way } = leg.turn;
       if (way === 'straight' || way === 'merge') return;
-      // 길이 조금 휜 것뿐이면 돈다고 알려 주지 않는다.
+      // 길이 조금 휜 것뿐이면 돈다고 알려 주지 않는다. 달리던 길에서 옆길로 빠지는 것은 조금만 꺾여도 알려 준다.
       const bend = wrapAngle(along(lanes[leg.turn.to].pts, 3).heading - along(lanes[leg.turn.from].pts, Infinity).heading);
-      if (way !== 'uturn' && Math.abs(bend) < SLIGHT) return;
+      const forks = group.some((l) => this.exits[l.id].some((t) => lanes[t.to].road !== next.road));
+      const leaving = roads[next.road].link && !roads[leg.road].link && forks;
+      if (way !== 'uturn' && !leaving && Math.abs(bend) < SLIGHT) return;
       const spot = junctions[id];
       const usable = group.filter((l) => this.exits[l.id].some((t) => lanes[t.to].road === next.road && lanes[t.to].dir === next.dir)).map((l) => l.index);
       // 교통섬 옆으로 도는 길은 그 교차로에서 도는 것으로 알려 준다.

@@ -7,7 +7,7 @@
  */
 import { bezier, dist, segmentDistance } from '../map/geom';
 import { crossingEnds } from '../map/marks';
-import type { Crosswalk, Junction, MapData, Pt3, Turn } from '../map/types';
+import type { Crosswalk, Junction, MapData, Pt3, StopLine, Turn } from '../map/types';
 
 /** 황색 시간(초) */
 export const YELLOW = 3;
@@ -90,13 +90,25 @@ export function walkAt(signal: Signal, { green, blink }: Walk, time: number): { 
   return { lamp: left <= blink ? 'blink' : 'go', left };
 }
 
+export type Say = 'go' | 'yellow' | 'stop' | 'afterStop';
+/** 그때 이쪽으로 가도 되는지 묻는 것 */
+export type Ask = (kind: Turn['kind'], time: number) => Say;
+
 /** 이 방향으로 가도 되는지. 우회전은 녹색이면 바로, 적색이면 정지선에서 멈춘 뒤에 갈 수 있다. */
-export function permission(signal: Signal, approach: Approach, kind: Turn['kind'], time: number): 'go' | 'yellow' | 'stop' | 'afterStop' {
+export function permission(signal: Signal, approach: Approach, kind: Turn['kind'], time: number): Say {
   const t = clock(signal, time);
   const own = kind === 'left' || kind === 'uturn' ? approach.arrow : approach.go;
   if (within(own, t)) return 'go';
   if (fading(own, t)) return 'yellow';
   return kind === 'right' ? 'afterStop' : 'stop';
+}
+
+/** 이 정지선을 보고 있는 신호에 묻는 것. 신호등을 따르는 선이 아니면 null */
+export function asker(signals: readonly Signal[], { road, dir, junction, s, rule }: StopLine): Ask | null {
+  if (rule !== 'signal') return null;
+  const signal = signals.find((g) => (junction >= 0 ? g.junction === junction : g.junction < 0 && g.walks.some((w) => w.crosswalks.some((c) => c.road === road && Math.abs(c.s - s) < 10))));
+  const approach = signal?.approaches.find((a) => a.road === road && a.dir === dir);
+  return signal && approach ? (kind, time) => permission(signal, approach, kind, time) : null;
 }
 
 /** 함께 녹색이 되는 방향들. 방향은 들어오는 갈래의 차례로 적는다. */

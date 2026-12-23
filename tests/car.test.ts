@@ -103,6 +103,39 @@ describe('차', () => {
     }
   });
 
+  it('방향지시등은 크게 돌고 나서 핸들을 풀면 저절로 꺼지고, 차로를 바꿀 때는 켜져 있다', () => {
+    const LEFT = { ...NONE, left: true };
+    const RIGHT = { ...NONE, right: true };
+    const turn = (signal: 'left' | 'right', degrees: number) => {
+      const car = ready();
+      car.speed = 5;
+      car.toggleSignal(signal);
+      const pedals = degrees > 0 ? LEFT : RIGHT;
+      for (let i = 0; i < 600 && Math.abs(car.heading) < (Math.abs(degrees) * Math.PI) / 180; i++) {
+        car.advance(1 / 60, { ...pedals, gas: car.speed < 5 });
+        expect(car.signal, '도는 동안').toBe(signal);
+      }
+      car.advance(1.5, NONE);
+      return car.signal;
+    };
+    expect(turn('left', 80)).toBeNull();
+    expect(turn('right', -80)).toBeNull();
+    expect(turn('left', 160)).toBeNull();
+    // 조금만 돌았거나 반대쪽으로 돌았으면 그대로 켜져 있다.
+    expect(turn('left', 25)).toBe('left');
+    expect(turn('right', 80)).toBe('right');
+    // 차로를 바꾸는 동안
+    const car = ready();
+    car.speed = 12;
+    car.toggleSignal('left');
+    for (const [pedals, seconds] of [[LEFT, 0.6], [NONE, 0.8], [RIGHT, 0.6], [NONE, 3]] as const) car.advance(seconds, pedals);
+    expect(car.signal).toBe('left');
+    // 켜 둔 채 서 있어도 꺼지지 않는다.
+    car.speed = 0;
+    car.advance(5, BRAKE);
+    expect(car.signal).toBe('left');
+  });
+
   it('벽에 부딪히면 그 자리에 서고, 뒤로 빠져나올 수 있다', () => {
     const walls = new Walls();
     walls.add([20, -5], [20, 5], 0, 3);

@@ -67,6 +67,11 @@ const AIR = 0.0004;
 /** 가속 페달을 뗐을 때 엔진이 붙잡는 힘 */
 const ENGINE_BRAKE = 0.35;
 const GRAVITY = 9.8;
+/**
+ * 방향지시등을 켠 쪽으로 크게 돌고 나서 핸들을 풀면 저절로 꺼진다. 차로를 바꿀 때는 조금밖에 돌지 않아 손으로 꺼야 한다.
+ * bend보다 크게 꺾은 채 turn만큼 돌고, 핸들을 straight보다 덜 꺾은 채 seconds초 가면 꺼진다(라디안).
+ */
+const CANCEL = { bend: 0.06, turn: 0.87, straight: 0.03, seconds: 0.2 };
 
 const clamp = (v: number, low: number, high: number): number => Math.min(high, Math.max(low, v));
 const toward = (v: number, goal: number, by: number): number => (v < goal ? Math.min(goal, v + by) : Math.max(goal, v - by));
@@ -103,6 +108,10 @@ export class Car {
   private held = 0;
   private frontZ = 0;
   private rest = 0;
+  /** 켜 둔 방향지시등과, 그쪽으로 크게 돈 각도, 핸들을 풀고 있던 시간 */
+  private lamp: Side | null = null;
+  private swung = 0;
+  private eased = 0;
 
   constructor(private readonly ground: Ground) {}
 
@@ -146,6 +155,17 @@ export class Car {
 
   toggleSignal(side: Side): void {
     this.signal = this.signal === side ? null : side;
+  }
+
+  /** turned는 방금 돈 각도 */
+  private cancelSignal(turned: number): void {
+    if (this.signal !== this.lamp) Object.assign(this, { lamp: this.signal, swung: 0, eased: 0 });
+    if (!this.signal) return;
+    const way = this.signal === 'left' ? 1 : -1;
+    const bent = this.steer * way;
+    if (bent > CANCEL.bend) this.swung += turned * way;
+    this.eased = bent < CANCEL.straight ? this.eased + STEP : 0;
+    if (this.swung > CANCEL.turn && this.eased > CANCEL.seconds) this.signal = null;
   }
 
   /** seconds만큼 움직인다. 부딪혔으면 가장 세게 부딪힌 것을 돌려준다. */
@@ -231,6 +251,7 @@ export class Car {
       this.speed = 0;
       return bump;
     }
+    this.cancelSignal(heading - this.heading);
     Object.assign(this, { x, y, heading });
     this.distance += Math.abs(d);
     this.z = this.ground.height(x, y, this.z);

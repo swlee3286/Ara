@@ -6,7 +6,7 @@ import { nearest, slice } from '../map/geom';
 import type { End } from '../map/goalpost';
 import { speedParts } from '../map/marks';
 import type { RoadIndex } from '../map/roads';
-import type { Pt, Road } from '../map/types';
+import type { Pt, Road, TurnKind } from '../map/types';
 import type { Leg, Place, Route, Router, Spot, Step, StepKind } from './route';
 
 export interface Goal extends Place {
@@ -20,6 +20,14 @@ export interface Where {
   y: number;
   z: number;
   heading: number;
+}
+
+/** 앞에서 제한속도가 낮아지거나 어린이보호구역이 시작하는 곳 */
+export interface Lower {
+  /** 거기까지 남은 거리(m) */
+  distance: number;
+  speed: number;
+  school: boolean;
 }
 
 /** 처음 알리는 거리와 다시 알리는 거리(m) */
@@ -39,6 +47,8 @@ const CHAIN = 130;
 const AGAIN = 60;
 /** 다른 말을 한 뒤 이만큼은 기다렸다가 말한다(초). */
 const PAUSE = 6;
+/** 제한속도가 낮아지는 곳을 화면에 미리 보이는 거리와 말로 알리는 거리(m) */
+const LOWER = { show: 250, tell: 150 };
 
 export const SHORT: Record<StepKind, string> = {
   left: '좌회전',
@@ -55,6 +65,9 @@ function away(d: number): string {
   if (d >= 100) return `${Math.max(100, Math.round(d / 50) * 50)}미터 앞`;
   return d < 35 ? '바로 앞' : `${Math.round(d / 10) * 10}미터 앞`;
 }
+
+/** 도로의 s 지점이 어린이보호구역 안인지 */
+const inZone = ({ zones }: Road, s: number): boolean => zones.some(([a, b]) => s >= a && s <= b);
 
 /** 어느 차로로 가야 하는지. 모든 차로에서 할 수 있으면 빈 글자 */
 export function laneAdvice({ kind, lanes, ways }: Step): string {
@@ -91,6 +104,8 @@ export class Guide {
   limit = 0;
   /** 어린이보호구역 안인지 */
   school = false;
+  /** 다음에 돌기 전에 제한속도가 낮아지는 곳. 가까이 없으면 null */
+  lower: Lower | null = null;
   /** 시험 코스를 따라가는 중인지. 시험 코스에서는 정해진 길에서 벗어나면 그 길로 돌아가게 한다. */
   onCourse = false;
   /** 시험 코스의 도착 지점에 닿았는지. 차를 세우고 마무리하는 동안에도 안내는 남아 있다. */
@@ -109,6 +124,9 @@ export class Guide {
   /** 어린이보호구역이라고 말해야 하는지, 마지막으로 말한 뒤 지난 시간(초) */
   private warn = false;
   private rest = Infinity;
+  /** 제한속도가 낮아지는 곳(도로 번호와 방향, 자리)과, 마지막으로 미리 말해 준 곳, 그 뒤로 지난 시간(초) */
+  private lowerAt = '';
+  private foretold = { at: '', ago: Infinity };
   /** 무엇이든 말한 뒤 지난 시간(초) */
   private quiet = Infinity;
   /** 새 길을 다시 찾아보기까지 남은 시간(초) */
@@ -157,8 +175,8 @@ export class Guide {
 
   /** 차를 다른 곳으로 옮겼을 때. 목적지나 시험 코스는 그대로 두고 그 자리에서 다시 시작한다. */
   moved(car: Where): void {
-    this.last = null;
-    this.rest = Infinity;
+    this.last = this.lower = null;
+    this.rest = this.foretold.ago = Infinity;
     const { goal, route } = this;
     if (goal && route && this.onCourse) this.follow(goal, route, car, route.legs.length - this.remaining.length);
     else if (goal && !this.begin(goal, car)) this.stop();
@@ -189,6 +207,21 @@ export class Guide {
   /** 지금 할 일까지 남은 거리 */
   get distance(): number {
     return Math.max(0, (this.step?.at ?? 0) - this.progress);
+  }
+
+  /** 길이 막혀 차를 돌리라고 안내하는 중인지 */
+  get back(): boolean {
+    return this.lost || (this.step?.kind === 'back' && this.distance < 60);
+  }
+
+  /** 이 교차로에서 어느 쪽으로 가라고 안내하는지. 안내에 없는 교차로면 null */
+  kindAt(junction: number): TurnKind | null {
+    return this.route?.legs.slice(this.at).find(({ turn }) => turn?.junction === junction)?.turn!.kind ?? null;
+  }
+
+  /** 곧 지날 길에 이 도로가 있는지 */
+  passes(road: number): boolean {
+    return this.route?.legs.slice(this.at, this.at + 3).some((leg) => leg.road === road) ?? false;
   }
 
   /** 목적지까지 남은 거리(m)와 시간(초) */
@@ -223,14 +256,17 @@ export class Guide {
     this.last = p;
     this.rest += dt;
     this.quiet += dt;
+    this.foretold.ago += dt;
     if (here && !junction) this.watchLimit(this.router.map.roads[here.road], here.s);
     let text = '';
     if (this.route) this.track(car, here, junction?.id ?? -1, gone);
+    if (!junction) this.lower = here && this.lookAhead(here);
     if (this.route && !this.arrived) {
       this.retry -= dt;
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
       text = this.speak();
     }
+    if (!text && this.quiet > PAUSE) text = this.foretell();
     if (this.warn && !text && this.quiet > PAUSE) {
       this.warn = false;
       this.rest = 0;
@@ -245,8 +281,48 @@ export class Guide {
   private watchLimit(road: Road, s: number): void {
     const before = this.school;
     this.limit = speedParts(road).find((p) => s >= p.from - 0.01 && s <= p.to + 0.01)?.speed ?? this.limit;
-    this.school = road.zones.some(([a, b]) => s >= a && s <= b);
+    this.school = inZone(road, s);
     this.warn = this.school && (this.warn || (!before && this.rest > AGAIN));
+  }
+
+  /** 달리는 길을 따라 앞을 살펴 제한속도가 낮아지는 곳을 찾는다. 다음에 도는 곳까지만 본다. */
+  private lookAhead(here: Spot): Lower | null {
+    const { roads } = this.router.map;
+    const legs = this.route?.legs ?? [];
+    const follows = this.miss === 0 && legs[this.at]?.road === here.road;
+    const until = follows && this.step && this.step.kind !== 'arrive' ? this.distance : Infinity;
+    // 지금 자리부터 이 도로의 끝까지, 그리고 이어서 달릴 도로들
+    const ahead: Pick<Leg, 'road' | 'dir' | 's0' | 's1' | 'from'>[] = [{ ...here, s0: here.s, s1: here.dir === 1 ? roads[here.road].length : 0, from: this.progress }];
+    if (follows) ahead.push(...legs.slice(this.at + 1, this.at + 6));
+    let before = { speed: 0, school: false };
+    for (const { road: id, dir, s0, s1, from: begin } of ahead) {
+      const road = roads[id];
+      const parts = speedParts(road).filter((p) => (dir === 1 ? p.to > s0 && p.from < s1 : p.from < s0 && p.to > s1));
+      if (dir === -1) parts.reverse();
+      for (const { from, to, speed } of parts) {
+        const distance = begin - this.progress + Math.max(0, dir === 1 ? from - s0 : s0 - to);
+        const school = inZone(road, (from + to) / 2);
+        if (distance > Math.min(until, LOWER.show)) return null;
+        if (before.speed && (speed <= before.speed - 10 || (school && !before.school))) {
+          this.lowerAt = `${id}:${dir}:${Math.round(from)}`;
+          return { distance, speed, school };
+        }
+        before = { speed, school };
+      }
+    }
+    return null;
+  }
+
+  /** 제한속도가 낮아지는 곳을 미리 한 번 말해 준다. */
+  private foretell(): string {
+    const { lower, lowerAt, foretold } = this;
+    if (!lower || lower.distance > LOWER.tell || (lowerAt === foretold.at && foretold.ago < AGAIN)) return '';
+    this.foretold = { at: lowerAt, ago: 0 };
+    const { distance, speed, school } = lower;
+    if (!school) return `${away(distance)}부터 제한속도가 시속 ${speed}킬로미터입니다.`;
+    this.warn = false;
+    this.rest = 0;
+    return `${away(distance)}부터 어린이보호구역입니다. 시속 ${speed}킬로미터 이하로 달리세요.`;
   }
 
   private take(route: Route, opening: string, lead = 0): void {

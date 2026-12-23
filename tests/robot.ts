@@ -95,6 +95,8 @@ interface Style {
   top: number | ((s: number) => number);
   /** 이보다 오래 걸리면 그만둔다(초). */
   limit?: number;
+  /** 시동을 걸고 떠나기 바로 앞에 부른다. */
+  begin?: (car: Car) => void;
   /** 움직일 때마다 알린다. */
   watch?: (car: Car, dt: number, s: number) => void;
   /** 길의 s 지점에 있을 때 앞 범퍼에서 멈춰야 하는 선까지 남은 거리(m). 멈출 곳이 없으면 Infinity */
@@ -104,7 +106,7 @@ interface Style {
 }
 
 /** 길의 끝에 닿거나 부딪히거나 시간이 다 될 때까지 달린다. */
-export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 600, watch = () => {}, stop = () => Infinity, park = false }: Style): Trip {
+export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 600, begin = () => {}, watch = () => {}, stop = () => Infinity, park = false }: Style): Trip {
   const car = new Car(ground);
   car.place(start);
   const track = new Track(path);
@@ -114,6 +116,7 @@ export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 
   car.belt = true;
   car.advance(0.5, pedals);
   car.shift('D');
+  begin(car);
   car.parking = false;
   const fastest = typeof top === 'number' ? () => top : top;
   const trip: Trip = { distance: 0, seconds: 0, off: 0, worst: '', bump: null, parked: false };
@@ -141,8 +144,8 @@ export function drive(ground: Ground, start: Start, path: Pt3[], { top, limit = 
       const slow = Math.min(fastest(s + q) ** 2, SWAY / Math.max(bend, 1e-4));
       fast = Math.min(fast, Math.sqrt(slow + 2 * 1.6 * Math.max(0, q - 3)));
     }
-    pedals.gas = car.speed < fast - 0.4;
     pedals.brake = car.speed > fast + 0.5 || room < 2;
+    pedals.gas = !pedals.brake && car.speed < fast - 0.4;
     const bump = car.advance(EVERY, pedals);
     trip.seconds += EVERY;
     watch(car, EVERY, s);

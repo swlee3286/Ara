@@ -63,8 +63,9 @@ export class Lawful {
   /** 신호에 걸려 멈춘 횟수 */
   waits = 0;
   private next = 0;
-  /** 지금 다가가는 선 앞에서 멈춘 적이 있는지, 황색에 멈추지 못해 그대로 지나가기로 했는지 */
+  /** 지금 다가가는 선 앞에서 멈춘 적이 있는지, 황색이 켜져서 마음을 정했는지, 멈추지 못해 그대로 지나가기로 했는지 */
   private stopped = false;
+  private settled = false;
   private through = false;
 
   constructor(
@@ -84,13 +85,14 @@ export class Lawful {
       this.pass(line, say);
       return this.stop(s, car, seconds);
     }
+    if (say === 'go') this.settled = false;
     if (say === 'go' || this.through || (say === 'afterStop' && this.stopped)) return Infinity;
-    // 황색이 켜졌을 때 편하게 멈출 수 없으면 그대로 지나간다.
-    if (say === 'yellow' && room < (car.speed * car.speed) / 5 + 2) {
-      this.through = true;
-      return Infinity;
+    // 황색이 켜졌을 때 편하게 멈출 수 없으면 그대로 지나간다. 멈추기로 했으면 마음을 바꾸지 않는다.
+    if (say === 'yellow' && !this.settled) {
+      this.settled = true;
+      this.through = room < (car.speed * car.speed) / 5 + 2;
     }
-    return room;
+    return this.through ? Infinity : room;
   };
 
   private halt(say: Say): void {
@@ -102,6 +104,6 @@ export class Lawful {
     const fine = say === 'go' || say === 'yellow' || (say === 'afterStop' ? this.stopped || this.through : this.through);
     if (!fine) this.broken.push(`${line.name} (${Math.round(line.at)}m) ${say}`);
     this.next++;
-    this.stopped = this.through = false;
+    this.stopped = this.settled = this.through = false;
   }
 }

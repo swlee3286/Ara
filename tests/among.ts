@@ -118,7 +118,7 @@ function blockedAt(path: (s: number) => Pt3, s: number, car: Car, others: readon
 }
 
 /** 옆 차로로 옮겨 가는 구간 */
-interface Shift {
+export interface Shift {
   from: number;
   to: number;
   way: 'left' | 'right';
@@ -144,12 +144,25 @@ function besideMe({ x, y, z, heading, speed }: Car, way: Shift['way'], others: r
   });
 }
 
+/** 운전하는 사람마다 다른 버릇. 적지 않은 것은 로봇이 알아서 한다. */
+export interface Manner {
+  /** 차로를 옮겨 가는 구간과, 길의 s 지점에서 낼 수 있는 빠르기(m/s) */
+  shifts: Shift[];
+  top: (s: number) => number;
+  /** 떠나기 바로 앞에 할 일. wait는 그 시간(초)만큼 그대로 기다린다. */
+  begin: (crowd: Crowd, car: Car, wait: (seconds: number) => void) => void;
+  /** 멈춰야 하는 곳까지 남은 거리(m)를 정할 때마다 */
+  halt: (car: Car, room: number) => void;
+  /** 길의 s 지점에서 켜야 하는 방향지시등 */
+  signal: (s: number) => Driver['signal'];
+}
+
 /** 코스 하나를 달린다. */
-export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, route }: Course, clock: number, seed: number, each: (crowd: Crowd, car: Car, time: number) => void = () => {}): Ride {
+export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, route }: Course, clock: number, seed: number, each: (crowd: Crowd, car: Car, time: number, s: number) => void = () => {}, manner?: Manner): Ride {
   const crowd = new Crowd(shapes, random(seed));
   const law = new Lawful(linesOn(map, shapes.signals, route), clock);
   const zebras = zebrasOn(map, route.path);
-  const shifts = shiftsOn(route);
+  const shifts = manner?.shifts ?? shiftsOn(route);
   const points: Pt3[] = [];
   for (let i = 1, far = 0; i < route.path.length; i++) {
     const [a, b] = [route.path[i - 1], route.path[i]];
@@ -163,50 +176,63 @@ export function ride(map: MapData, shapes: Shapes, ground: Surface, { start, rou
 
   const result: Ride = { trip: null!, touched: [], clashes: [], still: 0, others: 0, broken: law.broken, around: [0, 0] };
   let [time, still, squeeze, touching, steps] = [clock, 0, 0, false, 0];
+  const signalAt = (s: number): Driver['signal'] => {
+    const next = route.legs.find((l) => l.turn && l.to > s + 2 && l.to < s + 45 && (l.turn.kind === 'left' || l.turn.kind === 'right'));
+    return shifts.find((it) => it.from < s + 30 && it.to > s + 5)?.way ?? (next?.turn!.kind as Driver['signal']) ?? null;
+  };
+  /** dt초 동안 둘레가 움직인다. */
+  const watch = (car: Car, dt: number, s: number) => {
+    me.box = car.box;
+    me.speed = car.speed;
+    me.signal = manner ? car.signal : signalAt(s);
+    crowd.advance(dt, time, me);
+    time += dt;
+    steps++;
+    still = car.speed === 0 ? still + dt : 0;
+    result.still = Math.max(result.still, still);
+    for (const other of crowd.cars.list) result.others = Math.max(result.others, other.still);
+    result.around[0] += crowd.cars.list.length;
+    result.around[1] += crowd.people.list.length;
+    const hit = crowd.hit(car.box);
+    if (hit && !touching) result.touched.push(say(car, `${hit === 'car' ? '다른 차' : `사람(${crowd.people.hit(car.box)?.mode})`}에 닿음(내 빠르기 ${car.speed.toFixed(1)}m/s)`, time - clock));
+    touching = hit !== null;
+    if (steps % 2 === 0) result.clashes.push(...clashesIn(crowd, map.bounds, time - clock));
+    each(crowd, car, time, s);
+  };
+  /** 멈춰야 하는 곳까지 남은 거리(m) */
+  const roomAt = (s: number, car: Car, seconds: number): number => {
+    let room = law.stop(s, car, time - clock);
+    for (const { id, at, half, p } of zebras) {
+      const edge = at - half - s - BODY.front;
+      if (edge < -0.5 || edge > Math.min(room, 45)) continue;
+      // 급히 서야 할 만큼 가까우면 그대로 지나간다.
+      if (edge > (car.speed * car.speed) / 14 && crowd.people.crossing(id, p[0], p[1])) room = Math.min(room, Math.max(0, edge - 0.7));
+    }
+    // 내 길 바로 앞의 사람
+    const near = crowd.people.list.filter(({ x, y }) => Math.hypot(x - car.x, y - car.y) < BODY.front + 9);
+    for (let d = 0; near.length && d < Math.min(room, 7); d += 0.7) {
+      const met = meets(boxAt(path, s + d), near, [0.8, 0.5]) || (d < 3 && still < 6 && meets(onward(car, d), near, [0.45, 0.3]));
+      if (met) room = Math.min(room, Math.max(0, d - 0.7));
+    }
+    // 옆 차로가 비지 않았으면 옮겨 가기 전에 기다린다.
+    const shift = shifts.find((it) => it.from > s && it.from < s + 45);
+    if (shift && besideMe(car, shift.way, crowd.cars.list)) room = Math.min(room, shift.from - s - 0.5);
+    // 오래 막혀 있으면 좁은 틈으로도 천천히 지나간다.
+    if (still > 4) squeeze = seconds + 6;
+    return Math.min(room, blockedAt(path, s, car, crowd.cars.list, Math.min(60, room + 4), seconds < squeeze ? 0.12 : 0.35));
+  };
   result.trip = drive(ground, start, route.path, {
-    top: limitsOn(map, route),
+    top: manner?.top ?? limitsOn(map, route),
     limit: 2400,
     park: true,
+    begin: (car) => manner?.begin(crowd, car, (seconds) => watch(car, seconds, 0)),
     stop: (s, car, seconds) => {
-      let room = law.stop(s, car, seconds);
-      for (const { id, at, half, p } of zebras) {
-        const edge = at - half - s - BODY.front;
-        if (edge < -0.5 || edge > Math.min(room, 45)) continue;
-        // 급히 서야 할 만큼 가까우면 그대로 지나간다.
-        if (edge > (car.speed * car.speed) / 14 && crowd.people.crossing(id, p[0], p[1])) room = Math.min(room, Math.max(0, edge - 0.7));
-      }
-      // 내 길 바로 앞의 사람
-      const near = crowd.people.list.filter(({ x, y }) => Math.hypot(x - car.x, y - car.y) < BODY.front + 9);
-      for (let d = 0; near.length && d < Math.min(room, 7); d += 0.7) {
-        const met = meets(boxAt(path, s + d), near, [0.8, 0.5]) || (d < 3 && still < 6 && meets(onward(car, d), near, [0.45, 0.3]));
-        if (met) room = Math.min(room, Math.max(0, d - 0.7));
-      }
-      // 옆 차로가 비지 않았으면 옮겨 가기 전에 기다린다.
-      const shift = shifts.find((it) => it.from > s && it.from < s + 45);
-      if (shift && besideMe(car, shift.way, crowd.cars.list)) room = Math.min(room, shift.from - s - 0.5);
-      // 오래 막혀 있으면 좁은 틈으로도 천천히 지나간다.
-      if (still > 4) squeeze = seconds + 6;
-      return Math.min(room, blockedAt(path, s, car, crowd.cars.list, Math.min(60, room + 4), seconds < squeeze ? 0.12 : 0.35));
+      const room = roomAt(s, car, seconds);
+      manner?.halt(car, room);
+      if (manner) car.signal = manner.signal(s);
+      return room;
     },
-    watch: (car, dt, s) => {
-      me.box = car.box;
-      me.speed = car.speed;
-      const next = route.legs.find((l) => l.turn && l.to > s + 2 && l.to < s + 45 && (l.turn.kind === 'left' || l.turn.kind === 'right'));
-      me.signal = shifts.find((it) => it.from < s + 30 && it.to > s + 5)?.way ?? (next?.turn!.kind as Driver['signal']) ?? null;
-      crowd.advance(dt, time, me);
-      time += dt;
-      steps++;
-      still = car.speed === 0 ? still + dt : 0;
-      result.still = Math.max(result.still, still);
-      for (const other of crowd.cars.list) result.others = Math.max(result.others, other.still);
-      result.around[0] += crowd.cars.list.length;
-      result.around[1] += crowd.people.list.length;
-      const hit = crowd.hit(car.box);
-      if (hit && !touching) result.touched.push(say(car, `${hit === 'car' ? '다른 차' : `사람(${crowd.people.hit(car.box)?.mode})`}에 닿음(내 빠르기 ${car.speed.toFixed(1)}m/s)`, time - clock));
-      touching = hit !== null;
-      if (steps % 2 === 0) result.clashes.push(...clashesIn(crowd, map.bounds, time - clock));
-      each(crowd, car, time);
-    },
+    watch,
   });
   result.around = [result.around[0] / steps, result.around[1] / steps];
   return result;

@@ -573,13 +573,13 @@ function findMoves(cluster: Cluster, restrictions: Map<string, Restriction[]>): 
   return moves;
 }
 
-/** 왕복 4차로 이상인 한 줄 도로는 신호 없는 곳에서 중앙선을 넘을 수 없다. */
+/** 왕복 4차로 이상인 한 줄 도로는 신호 없는 곳에서 중앙선을 넘을 수 없다. 옆길 끝에서 큰길을 가로질러 건너편 옆길로 갈 수도 없다. */
 function blockCenterline(moves: Move[]): void {
   const wide = (e: Edge) => !e.oneway && e.lanes[0] >= 2 && e.lanes[1] >= 2;
   const main = moves.filter((m) => m.kind === 'straight' && wide(m.from.edge) && wide(m.to.edge));
   if (main.length === 0) return;
   for (const move of moves) {
-    if (move.blocked || main.includes(move) || move.kind === 'right') continue;
+    if (move.blocked || main.includes(move) || move.kind === 'right' || move.kind === 'merge') continue;
     move.blocked = 'centerline';
   }
 }
@@ -615,6 +615,7 @@ export function buildJunctions(graph: Graph, osm: OsmData, overrides: Overrides)
 
   const uturns = new Map(Object.entries(overrides.교차로).map(([id, o]) => [id, o.유턴]));
   for (const cluster of j.clusters) {
+    if (cluster.kind === 'merge') blockCenterline(cluster.moves);
     if (cluster.kind !== 'cross') continue;
     if (!cluster.signal && !cluster.roundabout) blockCenterline(cluster.moves);
     const uturn = cluster.nodes.map((n) => uturns.get(n.key)).find((v) => v !== undefined);

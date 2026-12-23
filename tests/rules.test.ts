@@ -179,6 +179,21 @@ describe('교차로', () => {
     expect(turnsAt(map, junctionAt(map, 'p'))).toContain('1>5 right');
     expect(turnsAt(map, junctionAt(map, 'q'))).toContain('5>3 merge');
   });
+
+  it('옆길 끝에서 큰길을 가로질러 건너편 옆길로 갈 수 없다', () => {
+    const slip = { highway: 'secondary_link', oneway: 'yes' };
+    const map = buildSmallMap({
+      points: { w: [-300, 0], c: [0, 0], r: [40, 0], e: [300, 0], s: [0, -300], q: [0, -40], n: [0, 300], m: [0, 40], a: [28, -14], b: [24, 10] },
+      ways: {
+        1: ['w c r e', secondary], 2: ['s q c m n', secondary],
+        5: ['q a r', slip], 6: ['r b m', slip],
+      },
+    });
+    const turns = turnsAt(map, junctionAt(map, 'r'));
+    expect(turns).toContain('5>1 merge');
+    expect(turns).toContain('1>6 right');
+    expect(turns.filter((t) => t.startsWith('5>6'))).toEqual([]);
+  });
 });
 
 describe('차로', () => {
