@@ -6,7 +6,7 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { poseOf } from '../src/actors/gait';
 import { JOINT, TALL } from '../src/actors/person-shape';
-import { BODY } from '../src/car/car';
+import { BODY, WHEELBASE } from '../src/car/car';
 import { Starts } from '../src/car/start';
 import { intersect } from '../src/map/geom';
 import { random } from '../src/map/random';
@@ -23,6 +23,7 @@ import { Watcher } from './street';
 const map: MapData = JSON.parse(readFileSync(new URL('../map.json', import.meta.url), 'utf8'));
 const shapes = buildShapes(map);
 const starts = new Starts(map);
+const net = new Net(map, shapes.signals);
 
 /** 횡단보도에 아무도 없다. */
 const NOBODY: Walkers = { crossing: () => false, inFront: () => false };
@@ -153,28 +154,28 @@ describe('교차로 안에 서 있는 내 차 옆을 지날 때', () => {
   });
 });
 
+const parted = (a: Turn, b: Turn): boolean => map.lanes[a.from].road !== map.lanes[b.from].road;
+
+/** turn으로 갈 차를 차로 끝에서 back만큼 앞에 두고 v로 달리게 한다. */
+function put(cars: Cars, turn: Turn, v: number, back: number, claimed: boolean): Vehicle {
+  const [lane, way, to] = [net.lane(turn.from), net.turn(turn.id), net.lane(turn.to)];
+  const car = new Vehicle('sedan', '#ffffff', cars.list.length, 0.5);
+  const base = { claimed: false, alone: false };
+  const [a, b] = [lane.strip.length, lane.strip.length + way.strip.length];
+  car.chain.push({ ...base, strip: lane.strip, from: 0, lane, turn: null }, { ...base, strip: way.strip, from: a, lane: null, turn: way, claimed }, { ...base, strip: to.strip, from: b, lane: to, turn: null });
+  car.s = Math.max(1.5, a - back - car.size.front);
+  car.speed = v;
+  car.settle();
+  cars.list.push(car);
+  return car;
+}
+
 describe('두 길이 한 차로로 모이는 곳', () => {
-  const net = new Net(map, shapes.signals);
-  const parted = (a: Turn, b: Turn) => map.lanes[a.from].road !== map.lanes[b.from].road;
   /** 정지선 없이 다른 도로에서 와서 같은 차로로 들어가는 회전의 짝 */
   const pairs = net.turnsAt.flatMap((turns) => {
     const open = turns.filter((t) => net.exits[t.from].includes(t) && !net.lane(t.from).lines.length && net.lane(t.from).strip.length > 45 && net.lane(t.to).strip.length > 30);
     return open.flatMap((a) => open.filter((b) => a !== b && a.to === b.to && parted(a, b)).map((b) => [a, b] as const));
   });
-
-  /** 차로 끝에서 back만큼 앞에서 v로 달리는 차 */
-  function put(cars: Cars, turn: Turn, v: number, back: number, claimed: boolean): Vehicle {
-    const [lane, way, to] = [net.lane(turn.from), net.turn(turn.id), net.lane(turn.to)];
-    const car = new Vehicle('sedan', '#ffffff', cars.list.length, 0.5);
-    const base = { claimed: false, alone: false };
-    const [a, b] = [lane.strip.length, lane.strip.length + way.strip.length];
-    car.chain.push({ ...base, strip: lane.strip, from: 0, lane, turn: null }, { ...base, strip: way.strip, from: a, lane: null, turn: way, claimed }, { ...base, strip: to.strip, from: b, lane: to, turn: null });
-    car.s = Math.max(1.5, a - back - car.size.front);
-    car.speed = v;
-    car.settle();
-    cars.list.push(car);
-    return car;
-  }
 
   it('차례를 먼저 얻고 멀리서 출발하는 차와 그사이 다가온 차가 부딪히지 않는다', () => {
     const wrong: string[] = [];
@@ -196,8 +197,50 @@ describe('두 길이 한 차로로 모이는 곳', () => {
   });
 });
 
+describe('신호 없는 교차로', () => {
+  /** 작은 길에서 들어서는 내 회전과, 그 앞을 가로지르는 큰길의 직진 */
+  const scenes = net.turnsAt.flatMap((turns) => {
+    if (turns.some((t) => net.lane(t.from).lines.some((l) => l.ask))) return [];
+    const mine = turns.filter((t) => (t.kind === 'left' || t.kind === 'straight') && net.lane(t.from).strip.length > 20 && net.lane(t.from).lines.some((l) => l.rule === 'stop'));
+    const theirs = turns.filter((t) => t.kind === 'straight' && net.exits[t.from].includes(t) && net.lane(t.from).strip.length > 60 && !net.lane(t.from).lines.length);
+    return mine.flatMap((a) => theirs.filter((b) => parted(a, b) && net.clash(b, a)).map((b) => [a, b] as const));
+  });
+
+  it.each([[0.9, 21], [0.9, 15], [0.5, 24]])('정지선에 서지 않고 %fm/s로 굴러와 들어서는 내 차 앞을 %fm 밖의 차가 가로지르지 않는다', (rolling, back) => {
+    const wrong: string[] = [];
+    for (const [mine, theirs] of scenes) {
+      const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
+      cars.most = 0;
+      const other = put(cars, theirs, 8, back, false);
+      const from = net.lane(mine.from);
+      const strips = [from.strip, net.turn(mine.id).strip, net.lane(mine.to).strip];
+      const at = (s: number): Pt3 => {
+        const p: Pt3 = [0, 0, 0];
+        for (const strip of strips) {
+          if (s < strip.length || strip === strips[2]) strip.spot(Math.min(s, strip.length), p);
+          if (s < strip.length) break;
+          s -= strip.length;
+        }
+        return p;
+      };
+      let [s, v] = [from.lines.find((l) => l.rule === 'stop')!.s - BODY.front - 1.5, rolling];
+      for (let time = 0; time < 6; time += 0.05) {
+        if (time > 0.4) v = Math.min(5.5, v + 0.13);
+        s += v * 0.05;
+        const [[x, y, z], [ax, ay]] = [at(s), at(s + WHEELBASE)];
+        const box = { x, y, z, heading: Math.atan2(ay - y, ax - x), ...BODY };
+        cars.advance(0.05, time, { box, speed: v, signal: mine.kind === 'left' ? 'left' : null, idle: false }, NOBODY);
+        if (!overlap(other.box, box)) continue;
+        wrong.push(`내 ${mine.id}번 회전과 ${theirs.id}번 회전, ${time.toFixed(1)}초`);
+        break;
+      }
+    }
+    expect(scenes.length).toBeGreaterThan(30);
+    expect(wrong).toEqual([]);
+  });
+});
+
 describe('교차로 둘이 바짝 붙어 있는 곳', () => {
-  const net = new Net(map, shapes.signals);
   /** 앞 교차로를 막 나온 차가 짧은 차로를 지나, 옆 차로와 하나로 모이는 다음 교차로로 들어가는 곳. 나란한 두 차로의 회전 짝이다. */
   const pairs = net.turnsAt.flatMap((turns) =>
     turns.flatMap((a) => turns.filter((b) => a.from < b.from && a.to === b.to && map.lanes[a.from].road === map.lanes[b.from].road && net.lane(a.from).strip.length < BODY.front + BODY.back + 2).map((b) => [a, b] as const)),
@@ -219,33 +262,33 @@ describe('교차로 둘이 바짝 붙어 있는 곳', () => {
     return car;
   }
 
-  it('나란히 오던 다른 차가 조금 앞선 내 차 옆으로 파고들지 않고 뒤로 물러선다', () => {
+  it('천천히 지나가는 내 차 옆으로 나란히 오던 다른 차가 파고들지 않고 뒤로 물러선다', () => {
     expect(pairs.length).toBeGreaterThan(0);
+    const pace = 2;
     for (const [mine, theirs] of [...pairs, ...pairs.map(([a, b]) => [b, a] as const)]) {
       const me = through(mine, -5, BODY.front);
-      const other = through(theirs, -7.5, 3.6);
+      const other = through(theirs, -5, 3.6);
       if (!me || !other) continue;
       const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
       cars.most = 0;
       cars.list.push(other);
-      other.speed = 5;
+      other.speed = pace;
       let near = Infinity;
-      for (let time = 0; time < 11; time += 0.05) {
-        me.s += 5.5 * 0.05;
+      for (let time = 0; time < 25; time += 0.05) {
+        me.s += pace * 0.05;
         me.settle();
         const { x, y, z, heading } = me;
         const box = { x, y, z, heading, ...BODY };
-        cars.advance(0.05, time, { box, speed: 5.5, signal: null, idle: false }, NOBODY);
+        cars.advance(0.05, time, { box, speed: pace, signal: null, idle: false }, NOBODY);
         near = Math.min(near, between(other.box, box));
       }
-      expect(near, `${mine.id}번 회전으로 가는 내 차와 ${theirs.id}번 회전으로 가는 차 사이의 틈`).toBeGreaterThan(0.4);
+      expect(near, `${mine.id}번 회전으로 가는 내 차와 ${theirs.id}번 회전으로 가는 차 사이의 틈`).toBeGreaterThan(0.8);
       expect(other.head).toBeLessThan(me.s);
     }
   });
 });
 
 it('지도 밖으로 나가는 다른 차들의 길은 서로 엇갈리지 않는다', () => {
-  const net = new Net(map, shapes.signals);
   const ways = map.lanes
     .filter(({ id }) => net.open[id] && net.lane(id).end.kind === 'edge')
     .map(({ id, road }) => {
@@ -258,18 +301,17 @@ it('지도 밖으로 나가는 다른 차들의 길은 서로 엇갈리지 않�
 });
 
 describe('횡단보도를 밟고 선 다른 차', () => {
-  const net = new Net(map, shapes.signals);
   /** 횡단보도를 지난 뒤로 한참 더 이어지는 차로 */
   const lanes = map.lanes.map(({ id }) => net.lane(id)).filter(({ lines, zebras: [zebra], strip }) => zebra?.from > 4 && zebra.to < strip.length - 30 && lines.every((l) => l.s < zebra.from || l.s > zebra.to + 20));
 
-  /** 앞 범퍼가 횡단보도를 over만큼 밟고 v로 굴러가는 차가 6초 동안 나아간 거리. 처음 3초 동안은 사람이 있다. */
-  function roll(over: number, v: number, walkers: (busy: () => boolean) => Partial<Walkers>): [busy: number, free: number][] {
+  /** 앞 범퍼가 횡단보도의 at에 있고 v로 굴러가는 차가 6초 동안 나아간 거리. 처음 3초 동안은 사람이 있다. */
+  function roll(at: (zebra: { from: number; to: number }) => number, v: number, walkers: (busy: () => boolean) => Partial<Walkers>): [busy: number, free: number][] {
     return lanes.slice(0, 12).map((lane) => {
       const cars = new Cars(net, shapes.roads, shapes.walls, random(1));
       cars.most = 0;
       const car = new Vehicle('sedan', '#ffffff', 1, 0.5);
       car.chain.push({ strip: lane.strip, from: 0, lane, turn: null, claimed: false, alone: false });
-      car.s = lane.zebras[0].from + over - car.size.front;
+      car.s = at(lane.zebras[0]) - car.size.front;
       car.speed = v;
       car.settle();
       cars.list.push(car);
@@ -285,18 +327,21 @@ describe('횡단보도를 밟고 선 다른 차', () => {
   }
 
   it('조금 밟고 섰으면 건너는 사람을 마저 보내고 간다', () => {
-    const moved = roll(0.3, 1.5, (busy) => ({ crossing: busy }));
+    const moved = roll(({ from }) => from + 0.3, 1.5, (busy) => ({ crossing: busy }));
     expect(moved.length).toBeGreaterThan(5);
     expect(Math.max(...moved.map(([busy]) => busy))).toBeLessThan(0.4);
     expect(Math.min(...moved.map(([, free]) => free))).toBeGreaterThan(3);
   });
 
   it('많이 들어가 섰으면 지나가되, 바로 앞에 사람이 있는 동안은 기다린다', () => {
-    const past = roll(3.2, 0, (busy) => ({ crossing: busy }));
+    const past = roll(({ from }) => from + 3.2, 0, (busy) => ({ crossing: busy }));
     expect(Math.min(...past.map(([busy]) => busy))).toBeGreaterThan(3);
-    const held = roll(3.2, 0, (busy) => ({ crossing: busy, inFront: busy }));
-    expect(Math.max(...held.map(([busy]) => busy))).toBeLessThan(0.1);
-    expect(Math.min(...held.map(([, free]) => free))).toBeGreaterThan(3);
+    // 앞 범퍼가 횡단보도를 막 벗어났어도, 사람들은 그 앞으로 돌아 건넌다.
+    for (const at of [({ from }: { from: number }) => from + 3.2, ({ to }: { to: number }) => to + 0.2, ({ to }: { to: number }) => to + 2.4]) {
+      const held = roll(at, 0, (busy) => ({ crossing: busy, inFront: busy }));
+      expect(Math.max(...held.map(([busy]) => busy))).toBeLessThan(0.1);
+      expect(Math.min(...held.map(([, free]) => free))).toBeGreaterThan(3);
+    }
   });
 });
 

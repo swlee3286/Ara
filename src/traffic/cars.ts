@@ -12,8 +12,8 @@ import type { Box, Walls } from '../map/walls';
 import { MAKES, pickMake, pickPaint, type Make } from './makes';
 import { TIGHT, type LaneStrip, type Line, type Net, type Range, type Strip, type TurnStrip } from './strips';
 
-/** 운전자 둘레 이만큼(m) 안에 이만큼까지 달린다. 길이 적은 곳에서는 막히지 않게 큰길의 차로 every미터에 한 대꼴로만 달린다. */
-export const CROWD = { reach: 300, most: 45, every: 45 };
+/** 운전자 둘레 이만큼(m) 안에서 least대부터 most대까지 달린다. 막히지 않게 큰길의 차로 every미터에 한 대꼴로 맞춘다. */
+export const CROWD = { reach: 300, least: 20, most: 45, every: 45 };
 /** 이보다 멀어진 차는 치운다(m). */
 const GONE = 330;
 /** 새 차는 운전자에게서 이만큼 떨어진 곳에 나타난다(m). 훤히 보이는 곳이면 아주 멀어야 한다. */
@@ -28,6 +28,8 @@ const HALT = 0.9;
 const PASSED = 0.25;
 /** 앞 범퍼가 횡단보도를 이만큼까지(m) 밟고 서게 되었어도, 건너는 사람이 있으면 마저 보내고 간다. */
 const OVER = 2;
+/** 횡단보도를 막고 선 차가 있으면 사람들은 횡단보도 밖으로 이만큼(m) 나가 그 앞으로 돌아 건넌다. */
+const AROUND = 3.5;
 /**
  * 앞차 뒤에 멈출 때 남기는 거리(m). 운전자의 차가 까닭 없이 서면 비켜 갈 수 있게 더 떨어진다(parked).
  * 중앙선을 넘어 비켜 오는 차와 마주치면 그 차가 제 차로로 돌아갈 자리를 남긴다(facing).
@@ -35,6 +37,8 @@ const OVER = 2;
 const KEEP = { car: 2.1, driver: 3, parked: 8, facing: 15 };
 /** 운전자의 차가 가로질러 오면 이만큼(초) 앞을 내다본다. */
 const FORESEE = 1.2;
+/** 정지선이나 교차로가 이만큼(m) 남을 때까지 서지 않고 굴러온 운전자는, 언제든 속도를 surge(m/s)만큼 더 내며 들어설 수 있다고 본다. */
+const READY = { near: 6, surge: 2 };
 /** 운전자가 깜빡이를 켜고 옆 차로에서 이만큼(m) 앞에 있으면 자리를 내준다. */
 const POLITE = 18;
 /** 교차로 뒤 이만큼(m) 안에서는 차가 새로 나타나지 않는다. 교차로를 막 나온 차로 셈에 넣지 못하기 때문이다. */
@@ -276,6 +280,8 @@ interface Coming {
   /** 차로 끝까지 남은 거리(m). 교차로에 들어가면 음수 */
   left: number;
   speed: number;
+  /** 정지선 가까이까지 서지 않고 굴러왔는지 */
+  ready: boolean;
 }
 
 /** 차로 조각과 회전 조각 */
@@ -309,6 +315,8 @@ export class Cars {
   private rest = 0;
   private queued = false;
   private parked = false;
+  /** 바로 앞에 본 운전자의 차의 빠르기(m/s) */
+  private pace = 0;
   private wait = 0;
   private spots: { lane: number; s: number; x: number; y: number; weight: number }[] = [];
   /** 둘레의 길에 이만큼까지 달릴 수 있다. */
@@ -326,6 +334,8 @@ export class Cars {
   reset(driver: Driver): void {
     this.list.length = 0;
     this.rest = 0;
+    // 버스가 다닐 길은 미리 셈해 둔다. 달리다가 첫 버스가 나타날 때 셈하면 화면이 멈칫한다.
+    void this.net.forBus;
     this.index();
     this.survey(driver.box);
     for (let i = 0; i < this.most * 6 && !this.full; i++) this.appear(driver, true);
@@ -333,7 +343,7 @@ export class Cars {
 
   /** 둘레가 이미 차로 찼는지 */
   private get full(): boolean {
-    return this.list.length >= Math.min(this.most, this.room);
+    return this.list.length >= Math.min(this.most, Math.max(CROWD.least, this.room));
   }
 
   /** dt초 동안 달린다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */
@@ -380,9 +390,12 @@ export class Cars {
   /** 운전자가 어느 교차로로 가고 있는지, 차를 세워 두었는지 살핀다. */
   private watch({ box, speed, signal, idle }: Driver, time: number, dt: number): void {
     // 교차로 안에서는 도로 위의 자리를 알 수 없으므로 들어가던 때부터 달린 거리로 어림한다.
-    this.mine = this.mine.filter(({ left }) => left < 6 && left > -45).map((it) => ({ ...it, left: it.left - speed * dt, speed: Math.max(1, speed) }));
+    const rolling = speed > 0.3;
+    this.mine = this.mine.filter(({ left }) => left < READY.near && left > -45).map((it) => ({ ...it, left: it.left - speed * dt, speed: Math.max(1, speed), ready: rolling }));
     const own = loosen(null, box, speed);
-    this.soon = loosen(null, { ...box, front: box.front + Math.max(0, speed) * FORESEE, back: box.back - Math.min(0, speed) * FORESEE }, speed);
+    const quicker = dt > 0 ? clamp((speed - this.pace) / dt, 0, 3) : 0;
+    this.pace = speed;
+    this.soon = loosen(null, { ...box, front: box.front + Math.max(0, speed) * FORESEE + (quicker * FORESEE ** 2) / 2, back: box.back - Math.min(0, speed) * FORESEE }, speed);
     this.loose = [own, ...this.list.filter((car) => Math.abs(car.lean(car.head)) + Math.abs(car.lean(car.s)) > 0.2).map((car) => loosen(car, car.box, car.speed))];
     this.under = null;
     this.parked = this.queued = false;
@@ -406,9 +419,10 @@ export class Cars {
     const all = this.net.turnsAt[end.id].filter((t) => t.from === best.lane);
     // 교차로를 막 나왔으면 뒤 범퍼가 빠질 때까지는 그 교차로에도 있는 것으로 본다.
     if (best.s > box.front + box.back + 2) this.mine = this.mine.filter((it) => it.junction === end.id);
-    if (speed >= 0.8) {
+    const ready = rolling && Math.min(strip.length, ...lines.filter((l) => l.junction === end.id).map((l) => l.s)) - best.s < READY.near;
+    if (speed >= 0.8 || ready) {
       const side = all.filter((t) => (signal === 'left' ? t.kind === 'left' || t.kind === 'uturn' : signal === 'right' ? t.kind === 'right' : t.kind === 'straight' || t.kind === 'merge'));
-      this.mine = [...this.mine.filter((it) => it.junction !== end.id), { junction: end.id, turns: side.length ? side : all, left: strip.length - best.s, speed }];
+      this.mine = [...this.mine.filter((it) => it.junction !== end.id), { junction: end.id, turns: side.length ? side : all, left: strip.length - best.s, speed, ready }];
     }
     // 신호나 앞차 때문에 서 있는 것이면 뒤에서 기다린다.
     const kind = all.find((t) => t.kind === 'straight')?.kind ?? all[0]?.kind ?? 'straight';
@@ -487,6 +501,20 @@ export class Cars {
         else if (need > 0.8 || room < 0.4) a = Math.min(a, 0);
       }
     };
+    // 이미 밟고 있거나 막 지난 횡단보도. 거의 들어서지 않았으면 건너는 사람을 다 보내고, 더 들어갔으면 바로 앞의 사람만 기다린다.
+    let held = false;
+    for (const { from, lane } of chain) {
+      if (from > head) break;
+      for (const { id, from: near, to } of lane?.zebras ?? []) {
+        const edge = from + near;
+        if (edge >= head || from + to + AROUND < head) continue;
+        car.spot((edge + from + to) / 2, this.p);
+        const early = head - edge + (v * v) / (2 * BRAKE.hard) < OVER;
+        if (!(early ? walkers.crossing(id, this.p[0], this.p[1]) : walkers.inFront(id, car.box, 0.8 + v * 0.8))) continue;
+        stop(head);
+        held = true;
+      }
+    }
     car.asks = false;
     let i = chain.findIndex((piece) => endOf(piece) > head);
     for (; i >= 0 && i < chain.length && chain[i].from < head + sight; i++) {
@@ -498,7 +526,7 @@ export class Cars {
       const turning = chain[i + 1]?.turn ? chain[i + 1] : null;
       const hold = turning ? this.net.hold(turning.turn!.turn) : -1;
       let gate = turning ? turning.from - Math.max(0, hold) : Infinity;
-      let open = true;
+      let open = !held;
       for (const line of lane.lines) {
         const at = from + line.s;
         if (at + PASSED < head) continue;
@@ -510,15 +538,7 @@ export class Cars {
       for (const { id, from: near, to } of lane.zebras) {
         const edge = from + near;
         if (edge > head + sight) break;
-        if (edge < head) {
-          // 이미 횡단보도를 밟고 있다. 거의 들어서지 않았으면 건너는 사람을 다 보내고, 더 들어갔으면 바로 앞의 사람만 기다린다.
-          car.spot((edge + from + to) / 2, this.p);
-          const early = head - edge + (v * v) / (2 * BRAKE.hard) < OVER;
-          if (head > from + to || !(early ? walkers.crossing(id, this.p[0], this.p[1]) : walkers.inFront(id, car.box, 0.8 + v * 0.8))) continue;
-          stop(head);
-          open = false;
-          continue;
-        }
+        if (edge < head) continue;
         const line = lane.lines.find((l) => l.s <= near && near - l.s < 9);
         const before = line && from + line.s > head ? from + line.s : edge;
         // 지나가서 온전히 설 자리가 없으면 횡단보도 위에 걸쳐 서지 않고 앞에서 기다린다. 그러다 꼬리로 교차로를 막게 되면 그냥 지나간다.
@@ -933,13 +953,14 @@ export class Cars {
     if (!me || (this.behind(car) && me.turns.some((t) => t.from === turn.from))) return false;
     // 녹색이면 다른 길에서 오는 운전자는 멈춘다. 같은 길의 옆 차로는 나와 함께 녹색이다.
     const green = me.left >= 0 && this.rank(car, i, time) >= 11;
+    const pace = me.speed + (me.ready ? READY.surge : 0);
     return me.turns.some((t) => {
       const theirs = t.from !== turn.from ? net.clash(t, turn) : null;
       const own = theirs && net.clash(turn, t);
       if (!own || (green && net.map.lanes[t.from].road !== net.map.lanes[turn.from].road)) return false;
       // 같은 차로로 들어가면 내가 속도를 낼 때까지 뒤에서 덮치지 않을 만큼 더 벌린다.
       const spare = t.to === turn.to ? 3.5 : 1.5;
-      return me.left + theirs[1] + 5 > 0 && (me.left + theirs[0]) / me.speed < this.clearing(car, piece, own) + spare;
+      return me.left + theirs[1] + 5 > 0 && (me.left + theirs[0]) / pace < this.clearing(car, piece, own) + spare;
     });
   }
 
