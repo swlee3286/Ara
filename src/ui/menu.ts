@@ -107,7 +107,7 @@ export class Menu {
         page === 'done' && line('걸린 시간: ', lasted(trip.seconds)),
         note !== '' && el('p', { className: 'note' }, note),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
-        el('div', { className: others.length === 4 ? 'buttons pairs' : 'buttons' }, first, ...others),
+        el('div', { className: others.length % 2 ? 'buttons' : 'buttons pairs' }, first, ...others),
         ...(page === 'done' ? [] : [this.pictures(), this.voices(), keyList()]),
       ),
     );

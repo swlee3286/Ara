@@ -6,7 +6,7 @@ import type { Start, Starts } from '../car/start';
 import { along, dist, nearest } from '../map/geom';
 import { SOLID, stopZones } from '../map/marks';
 import { random } from '../map/random';
-import type { Lane, MapData, Turn } from '../map/types';
+import type { Lane, MapData, Road, Turn } from '../map/types';
 import type { Goal } from './guide';
 import type { Link, Route, Router } from './route';
 
@@ -25,9 +25,12 @@ const SETTLE = 15;
 /** 마칠 때 세운 차의 앞뒤에 남겨야 하는 거리(m). 차를 세워도 되는 구간의 끝에서 잰다. */
 const ROOM = 6;
 
-/** 무작위로 고를 때 어느 길을 얼마나 자주 고르는지 */
-const LIKE = { secondary: 8, tertiary: 8, residential: 1, unclassified: 1 };
+/** 무작위로 고를 때 어느 길을 얼마나 자주 고르는지. 골목은 큰길로 나오기까지 이만큼(m) 더 달려야 할 때마다 1/e로 줄인다. */
+const LIKE = 8;
+const ALLEY = 100;
 const WAY: Record<Turn['kind'], number> = { straight: 1, merge: 1, left: 1, right: 1, uturn: 0.3 };
+/** 골목에서 마칠 수 있을 때 정말 거기서 마칠 확률 */
+const HOME = 0.2;
 /** 아직 모자란 것(좌회전, 우회전, 차로 변경)이 들어 있는 길은 이만큼 더 자주 고른다. */
 const LACK = 2.5;
 
@@ -72,6 +75,8 @@ const numberOf = (start: number, walk: number): string => {
 };
 
 const key = (road: number, dir: number): string => `${road}:${dir}`;
+/** 골목이 아닌 길 */
+const isBig = ({ cls }: Road): boolean => cls === 'secondary' || cls === 'tertiary';
 
 /** 도로 끝에서 갈 수 있는 길 하나 */
 interface Move {
@@ -94,8 +99,8 @@ interface Past {
 
 export class Courses {
   private readonly map: MapData;
-  /** 막다른 길이나 지도 밖으로 이어지지 않는 도로와 방향 */
-  private readonly open: Set<string>;
+  /** 막다른 길이나 지도 밖으로 이어지지 않는 도로와 방향마다, 큰길로 나오기까지 달려야 하는 거리(m). 큰길이면 0 */
+  private readonly open: Map<string, number>;
   private readonly rests = new Map<number, number[]>();
   private readonly ways = new Map<number, Move[]>();
 
@@ -170,8 +175,9 @@ export class Courses {
       const stop = this.restOn(enter, at, r());
       const total = stop ? far + stop.at - at : 0;
       if (stop && total > (end?.far ?? 0) && total <= most) end = { links: [...links, { enter, leave: stop.lane, turn: null }], at: stop.at, far: total };
-      if (total >= want) return total <= most;
-      if (far > most) return false;
+      if (Math.max(far, total) > most) return false;
+      // 골목이면 되도록 큰길까지 더 가서 마친다.
+      if (total >= want && (isBig(this.map.roads[enter.road]) || r() < HOME)) return true;
       for (const { leave, turn, road } of shuffled(this.movesFrom(enter, at, past), r)) {
         const next = lanes[turn.to];
         const fresh = !past.roads.has(road);
@@ -226,8 +232,9 @@ export class Courses {
         const { road, dir } = lanes[turn.to];
         const name = key(road, dir);
         if (!this.open.has(name) || (best.get(name)?.moves ?? Infinity) <= moves) continue;
-        const { cls, shared } = roads[road];
-        best.set(name, { leave, turn, moves, road, like: WAY[turn.kind] * LIKE[cls] * (shared ? 0.2 : 1) });
+        const alley = this.open.get(name)!;
+        const like = alley ? Math.exp(-alley / ALLEY) * (roads[road].shared ? 0.3 : 1) : LIKE;
+        best.set(name, { leave, turn, moves, road, like: like * WAY[turn.kind] });
       }
     }
     const list = [...best.values()];
@@ -262,8 +269,8 @@ export class Courses {
     return list;
   }
 
-  private openRoads(): Set<string> {
-    const { lanes } = this.map;
+  private openRoads(): Map<string, number> {
+    const { lanes, roads } = this.map;
     const next = new Map<string, Set<string>>();
     for (const lane of lanes) {
       const name = key(lane.road, lane.dir);
@@ -276,7 +283,17 @@ export class Courses {
       before = next.size;
       for (const [name, to] of next) if (![...to].some((k) => next.has(k))) next.delete(name);
     }
-    return new Set(next.keys());
+    const alley = new Map([...next.keys()].map((name) => [name, isBig(roads[parseInt(name)]) ? 0 : Infinity]));
+    for (let changed = true; changed; ) {
+      changed = false;
+      for (const [name, to] of next) {
+        const far = roads[parseInt(name)].length + Math.min(...[...to].map((k) => alley.get(k) ?? Infinity));
+        if (far >= alley.get(name)!) continue;
+        alley.set(name, far);
+        changed = true;
+      }
+    }
+    return alley;
   }
 }
 
