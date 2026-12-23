@@ -2,6 +2,7 @@
 import { spaced } from '../course/course';
 import { criteria } from './criteria';
 import { button, el, find } from './dom';
+import { face } from './family';
 import { MODES, type Mode } from './mode';
 import type { Picture } from './quality';
 import { NAME } from './title';
@@ -11,6 +12,8 @@ export type Page = 'start' | 'pause';
 /** 화면에 적을 것 */
 export interface State {
   page: Page;
+  /** 운전하는 사람의 이름과 그 사람이 연습과 실전에서 남긴 기록. 이름 없이 달리면 null */
+  driver: { name: string; records: Record<Mode, string> } | null;
   /** 출발 지점의 도로 이름 */
   place: string;
   /** 달리는 시험 코스의 번호와 방법, 지금까지의 점수. 자유롭게 달리는 중이면 null */
@@ -34,6 +37,8 @@ export interface MenuActions {
   stop: () => void;
   /** 지금 자리에서 가까운 도로로 옮기기 */
   rescue: () => void;
+  /** 운전하는 사람 바꾸기 */
+  driver: () => void;
   /** 출발 지점 고르기 */
   pick: () => void;
   /** 네비게이션의 목적지 고르기 */
@@ -94,16 +99,17 @@ export class Menu {
   }
 
   show(state: State): void {
-    const { page, place, exam, goal, note = '' } = state;
+    const { page, driver, place, exam, goal, note = '' } = state;
     const others = this.buttons(state);
     // 시험 코스를 달리는 두 가지 방법이나, 계속하기
-    const first = page === 'start' ? this.modes() : [others.shift()!];
+    const first = page === 'start' ? this.modes(driver?.records) : [others.shift()!];
     const line = (title: string, text: string) => el('p', { className: 'place' }, title, el('b', {}, text));
     this.under = null;
     this.root.replaceChildren(
       el(
         'div',
         { className: 'card' },
+        page === 'start' && this.driver(driver?.name),
         el('h1', {}, TITLES[page]),
         page === 'start' && line('출발 지점: ', place),
         exam && line(`${MODES[exam.mode].name} 코스: `, spaced(exam.number)),
@@ -138,11 +144,19 @@ export class Menu {
     return true;
   }
 
+  /** 운전하는 사람. 누르면 바꿀 수 있다. */
+  private driver(name = '이름 없음'): HTMLElement {
+    const chip = button('', this.actions.driver, 'driver');
+    chip.append(face(), el('b', {}, name), el('small', {}, '운전자 바꾸기'));
+    return chip;
+  }
+
   /** 연습과 실전 */
-  private modes(): HTMLButtonElement[] {
+  private modes(records?: Record<Mode, string>): HTMLButtonElement[] {
     return (['practice', 'real'] as const).map((mode) => {
       const choice = button('', () => this.actions.course(mode), 'mode');
       choice.append(el('b', {}, MODES[mode].name), el('span', {}, MODES[mode].about));
+      if (records?.[mode]) choice.append(el('em', {}, records[mode]));
       return choice;
     });
   }

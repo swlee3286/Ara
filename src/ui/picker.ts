@@ -58,6 +58,8 @@ export interface PickerActions {
   another: () => Course | null;
   /** 번호로 시험 코스를 찾는다. 없는 번호면 null */
   find: (number: string) => Course | null;
+  /** 이 코스를 가장 잘 달린 가족. 아직 없으면 빈 글자 */
+  champion: (number: string) => string;
   /** 연습이나 실전을 할 시험 코스를 정했을 때 */
   course: (course: Course, mode: Mode) => void;
   /** 시험 코스를 고르다가 출발 지점을 바꾸려 할 때 */
@@ -235,6 +237,7 @@ export class Picker {
     } else {
       const { number, start, route, facts } = course;
       const lacking = LACKING[gradeOf(course)[0]];
+      const champion = actions.champion(number);
       const uturn = facts.uturn ? ` · 유턴 ${facts.uturn}번` : '';
       this.card.replaceChildren(
         el(
@@ -246,6 +249,7 @@ export class Picker {
           el('small', {}, `${this.map.roads[start.road].name || '이름 없는 길'}에서 출발`),
           el('small', {}, `좌회전 ${facts.left}번 · 우회전 ${facts.right}번${uturn} · 신호 교차로 ${facts.signals}곳 · 차로 변경 ${facts.changes}번`),
           lacking !== '' && el('small', {}, lacking),
+          champion !== '' && el('small', { className: 'champion' }, champion),
         ),
         button('다른 코스', () => {
           this.input.value = '';

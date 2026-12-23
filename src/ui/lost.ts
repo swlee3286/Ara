@@ -19,8 +19,8 @@ const WAIT = 1500;
 /** 끊길 때 달리던 자리와 가던 곳 */
 export interface Ride {
   pose: Pose;
-  /** 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었는지. 자유롭게 달리는 중이면 null */
-  exam: { number: string; left: number; mode: Mode; sheet: Sheet; ended: 'done' | 'stopped' | null } | null;
+  /** 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었으면 어떻게 언제 끝냈는지. 자유롭게 달리는 중이면 null */
+  exam: { number: string; left: number; mode: Mode; sheet: Sheet; ended: { how: 'done' | 'stopped'; at: number } | null } | null;
   /** 목적지로 안내하던 중인지 */
   guided: boolean;
   /** 달린 거리(m)와 시간(초) */
