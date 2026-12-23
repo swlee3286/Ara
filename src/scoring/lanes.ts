@@ -265,7 +265,7 @@ export class Lanes implements Rule {
         mark('brief', '차로를 다 바꾸기 전에 방향지시등을 껐어요.');
       }
     }
-    if (!shift.drifted && !now.leaving && shift.age > (on ? TOUCH.lit : TOUCH.most)) {
+    if (!shift.drifted && !now.leaving && shift.age > (on ? TOUCH.lit : TOUCH.most) && !now.slipping) {
       shift.drifted = true;
       mark('drift', '두 차로에 걸친 채 달렸어요.');
     }
@@ -280,7 +280,7 @@ export class Lanes implements Rule {
     if (over && lane !== from) {
       this.last = { side, seconds, run };
       this.lit = lamp?.side === side ? this.last : null;
-    } else if (!drifted && !leaving && lamp?.side !== side && age >= TOUCH.least && this.settled(now, way!, since - (run - shift.run))) {
+    } else if (!drifted && !leaving && lamp?.side !== side && age >= TOUCH.least && this.settled(now, way!, since - (run - shift.run)) && !now.slipping) {
       mark('drift', '차로를 바꾸지 않으면서 차선을 밟고 달렸어요.');
     }
   }

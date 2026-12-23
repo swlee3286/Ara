@@ -1,5 +1,5 @@
 /** 차가 어느 도로를 달리고 있는지 따라간다. 교차로를 지나는 동안에는 어느 길에서 들어왔는지 기억한다. */
-import { dist, wrapAngle } from '../map/geom';
+import { along, bezier, dist, nearest, wrapAngle } from '../map/geom';
 import type { Junction } from '../map/types';
 import type { Spot, Way, Ways } from './ways';
 
@@ -24,6 +24,13 @@ export interface Passage {
 const AWAY = 3;
 /** 갈라지는 곳을 지난 뒤 이만큼(m) 가는 동안은 어느 쪽 길인지 다시 살핀다. */
 const FORK = 90;
+/**
+ * 큰길이 갈라지고 금방 다음 교차로가 나오는 곳에서는, 거기 들어선 것처럼 보이다가 옆길로 빠지기도 한다.
+ * 옆길이 시작하고 near(m) 안에서 옆길과 어긋난 정도가 off보다 작으면 옆길로 간 것이다.
+ */
+const SLIP = { near: 10, off: 0.9 };
+/** 옆길로 도는 선과 어긋난 정도가 off보다 작고, 큰길의 차로보다 more 넘게 잘 맞으면 돌고 있는 것이다. */
+const CURVE = { off: 1.2, more: 0.3 };
 /** 도로와 이만큼(라디안) 넘게 어긋나 있으면 그 길로 들어선 것이 아니다. 이만큼 돌아서면 거꾸로 가는 것이다. */
 const ASKEW = 1.3;
 const TURNED = 1.75;
@@ -35,7 +42,7 @@ export class Track {
   inside: { junction: Junction; from: Way | null } | null = null;
   /** 길의 어디쯤인지 */
   spot: Spot = { q: 0, u: 0 };
-  /** 지금 길로 들어온 교차로와 그 앞의 길 */
+  /** 지금 길로 들어온 교차로와 그 앞의 길. 길이 금방 끝나면 다음 교차로 안에서도 기억해 둔다. */
   private origin: { junction: Junction; from: Way | null } | null = null;
 
   constructor(private readonly ways: Ways) {}
@@ -82,7 +89,8 @@ export class Track {
     }
     if (spot.q > way.to) {
       this.inside = { junction: way.after, from: way };
-      this.way = this.origin = null;
+      this.way = null;
+      if (way.to - way.from > FORK) this.origin = null;
       return undefined;
     }
     const { origin } = this;
@@ -99,6 +107,15 @@ export class Track {
   private enter(p: Point, inside: { junction: Junction; from: Way | null }): Passage | null {
     const { junction, from } = inside;
     const found = this.best(p, junction);
+    const { origin } = this;
+    const slip = origin && origin.junction !== junction ? this.best(p, origin.junction) : null;
+    if (origin && slip?.way.road.link && slip.off < Math.min(SLIP.off, (found?.off ?? Infinity) - 0.6)) {
+      const spot = slip.way.at(p.x, p.y, p.z)!;
+      if (spot.q < slip.way.from + SLIP.near) {
+        [this.way, this.spot, this.inside] = [slip.way, spot, null];
+        return { ...origin, to: slip.way };
+      }
+    }
     if (found) {
       [this.way, this.spot] = [found.way, found.way.at(p.x, p.y, p.z)!];
       this.origin = inside;
@@ -109,6 +126,24 @@ export class Track {
     const size = Math.max(6, ...junction.polygon.map((q) => dist(q, junction.p)));
     if (dist([p.x, p.y], junction.p) > size + 25) this.place(p);
     return null;
+  }
+
+  /** 막 갈라진 옆길로 돌고 있는지. 옆길은 큰길과 한동안 겹쳐 있어 도는 선에 가까운지로 가린다. */
+  slipping(p: Point): boolean {
+    const { origin, ways, way } = this;
+    if (!origin?.from || way?.road.link) return false;
+    const { from } = origin;
+    const most = Math.min(CURVE.off, way ? this.offness(way, p) - CURVE.more : Infinity);
+    return ways.leaving(origin.junction.id).some(
+      (to) =>
+        to.road.link &&
+        ways.between(from, to).some((turn) => {
+          const [a, b] = [ways.map.lanes[turn.from].pts, ways.map.lanes[turn.to].pts];
+          const curve = [...bezier(a[a.length - 1], turn.ctrl, b[0], 12), ...b.slice(1)];
+          const { s, d } = nearest(curve, [p.x, p.y]);
+          return d + Math.abs(wrapAngle(p.heading - along(curve, s).heading)) * 2 < most;
+        }),
+    );
   }
 
   /** 교차로에서 나가는 길 가운데 지금 자리와 가장 잘 맞는 것 */

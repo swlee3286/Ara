@@ -18,6 +18,11 @@ const PAST = STOP + 0.1;
 /** 일시정지 선을 이만큼(m) 넘도록 멈추지 않거나, 교차로에 이만큼 들어서면 그냥 지나간 것으로 본다. */
 const ROLLED = 4;
 const INTO = 0.5;
+/**
+ * 어느 쪽으로도 갈 수 없을 때 교차로에 들어서면, 멈추거나 이만큼(m) 더 간 뒤에 판정한다.
+ * 정지선 바로 앞에서 갈라지는 옆길로 빠지는 중일 수도 있다.
+ */
+const SURE = 6;
 /** 황색이 켜졌을 때 멈출 수 있는 거리: 알아채는 시간(초), 편하게 멈추는 세기(m/s²), 봐주는 거리(m) */
 const EASY = { react: 1.2, brake: 3, spare: 2 };
 /** 차가 이만큼(라디안) 왼쪽으로 틀어지면 유턴을 시작한 것이다. */
@@ -50,6 +55,8 @@ interface Passed {
   early: boolean;
   /** 이 선에 대한 감점을 이미 했는지 */
   told: boolean;
+  /** 어느 쪽으로도 갈 수 없을 때 교차로에 들어섰으면, 그때까지 달린 거리(m) */
+  into: number | null;
 }
 
 /** 이 정지선을 넘어 갈 수 있는 쪽 */
@@ -67,6 +74,7 @@ export class Lines implements Rule {
   watch(now: Moment, mark: Mark): void {
     const { way, passage, nose, askew, clock } = now;
     if (passage) this.leave(now, passage, mark);
+    this.decide(now, mark);
     if (!way) return;
     // 뒤로 물러나 선 앞으로 돌아왔다.
     if (this.passed?.way === way && nose < this.passed.stop.q) this.passed = this.next = null;
@@ -113,17 +121,17 @@ export class Lines implements Rule {
     const turns = stop.junction < 0 ? [] : ways.from(way).filter((t) => ways.map.lanes[t.from].index === way.laneAt(u));
     const own = turns.length ? [...new Set(turns.map((t) => t.kind))] : kinds;
     const early = stop.rule === 'stop' ? !this.halted : stop.rule === 'signal' && !own.some((kind) => says.get(kind) === 'ok');
-    this.passed = { stop, way, says, own, early, told: false };
+    this.passed = { stop, way, says, own, early, told: false, into: null };
   }
 
   /** 선을 넘은 뒤 교차로에 들어서기 전까지 */
   private enter(now: Moment, passed: Passed, mark: Mark): void {
     const { stop, says, own, early } = passed;
-    const { nose, v, lamp } = now;
-    if (!early) return;
+    const { nose, v } = now;
+    if (!early || passed.into !== null) return;
     const into = nose > stop.clear + INTO;
     const tell = (id: 'over' | 'roll', why: string) => {
-      if (!passed.told) mark(id, why);
+      if (!passed.told && !now.leaving && !now.slipping) mark(id, why);
       passed.told = true;
     };
     if (v === 0 && !into) {
@@ -141,10 +149,24 @@ export class Lines implements Rule {
       return;
     }
     // 다른 쪽으로는 갈 수 있었으면 어디로 가는지 보고 판정한다.
-    if ([...says.values()].includes('ok')) return;
+    if (![...says.values()].includes('ok')) passed.into = now.run;
+  }
+
+  /** 어느 쪽으로도 갈 수 없을 때 교차로에 들어선 것을 판정한다. */
+  private decide(now: Moment, mark: Mark): void {
+    const { passed } = this;
+    if (!passed || passed.into === null) return;
+    const { run, v, lamp } = now;
+    if (v !== 0 && run - passed.into < SURE) return;
+    if (now.slipping) {
+      // 옆길로 들어섰는지 알게 될 때까지 더 지켜본다.
+      passed.into = run;
+      return;
+    }
+    this.passed = null;
+    const { says, own } = passed;
     const kind = lamp?.side === 'right' && own.includes('right') ? 'right' : own.includes('straight') ? 'straight' : own[0];
     this.fail(says.get(kind) ?? 'red', kind, mark);
-    this.passed = null;
   }
 
   private fail(say: Verdict, kind: TurnKind, mark: Mark): void {

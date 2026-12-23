@@ -1,7 +1,9 @@
 /** 채점: 항목마다 틀리게 하면 그 항목만 걸리고, 바르게 하면 아무것도 걸리지 않는지 작은 시험장에서 확인한다. */
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { Car, type Pedals } from '../src/car/car';
-import type { Pt } from '../src/map/types';
+import { BODY, Car, type Pedals } from '../src/car/car';
+import { bezier, dist, lengthOf, slice } from '../src/map/geom';
+import type { MapData, Pt, Turn, TurnKind } from '../src/map/types';
 import { FAILS, FAULTS, type FailId, type FaultId } from '../src/scoring/items';
 import { curve, Examinee } from './examinee';
 import { buildSmallMap } from './small-map';
@@ -31,6 +33,9 @@ const map = buildSmallMap(
 );
 const road = (x: number) => map.roads.find(({ name, pts }) => name === '큰길' && pts.some((p) => Math.abs(p[0] - x) < 1))!.id;
 const [west, east] = [road(-390), road(390)];
+
+/** 진짜 동네. 시험장에 없는 모양의 길을 시험할 때 쓴다. */
+const town: MapData = JSON.parse(readFileSync(new URL('../map.json', import.meta.url), 'utf8'));
 
 /** 동쪽, 서쪽, 북쪽, 남쪽으로 달리는 차로의 가운데. 1차로가 중앙선 옆이다. */
 const E = (x: number, lane = 3): Pt => [x, -(lane - 0.5) * 3.2];
@@ -355,6 +360,67 @@ describe('신호와 정지선', () => {
   });
 });
 
+/** 진짜 동네에서 우회전 옆길이 갈라지는 곳. 옆길은 큰길의 정지선 바로 옆을 지나기도 한다. */
+describe('정지선 앞에서 갈라지는 옆길', () => {
+  const { ways } = new Examinee(town);
+  /** 갈라지기 40m 앞에서 시작해 회전들을 차례로 지나는 길. 왼쪽으로 off(m) 치우쳐 달릴 수 있다. */
+  const path = (turns: Turn[], off = 0): Pt[] => {
+    const { pts } = town.lanes[turns[0].from];
+    const far = lengthOf(pts);
+    const all = slice(pts, Math.max(0, far - 40), far);
+    for (const { ctrl, to } of turns) all.push(...bezier(all[all.length - 1], ctrl, town.lanes[to].pts[0], 16), ...town.lanes[to].pts);
+    const apart = all.filter((p, i) => i === 0 || dist(p, all[i - 1]) > 0.3);
+    return apart.map((p, i): Pt => {
+      const [a, b] = [apart[Math.max(0, i - 1)], apart[Math.min(apart.length - 1, i + 1)]];
+      const long = dist(a, b);
+      return [p[0] - ((b[1] - a[1]) / long) * off, p[1] + ((b[0] - a[0]) / long) * off];
+    });
+  };
+  const places = town.roads.flatMap(({ id }) => [ways.of(id, 1), ways.of(id, -1)]).flatMap((from) => {
+    const outs = from.road.link ? [] : ways.leaving(from.after.id);
+    const [link] = outs.filter((to) => to.road.link).flatMap((to) => ways.between(from, to));
+    const main = outs.find((to) => !to.road.link && to.stops[0]?.ask && ways.between(from, to).some(({ kind }) => kind === 'straight'));
+    if (!link || !main) return [];
+    const [on] = ways.between(from, main);
+    const next = ways.from(main).find((t) => t.from === on.to && t.kind === 'straight') ?? ways.from(main).find((t) => t.from === on.to)!;
+    return [{ name: `${from.road.name} ${from.road.id}`, main, stop: main.stops[0], slip: [link], straight: [on, next] }];
+  });
+
+  /** 큰길에서 어느 쪽으로도 갈 수 없을 때 지나간다. wait를 주면 앞 범퍼가 큰길의 정지선을 그만큼(m) 넘은 곳에서 줄을 섰다가 간다. */
+  const pass = ({ main, stop }: (typeof places)[number], pts: Pt[], wait?: number): Examinee | null => {
+    const t = new Examinee(town);
+    const kinds = [...new Set(ways.from(main).map(({ kind }) => kind))];
+    const red = (time: number) => [0, 2, 4, 6, 8, 10, 12].every((more) => kinds.every((kind) => stop.ask!(kind, time + more) === 'stop'));
+    t.at(pts[0], (Math.atan2(pts[1][1] - pts[0][1], pts[1][0] - pts[0][0]) * 180) / Math.PI);
+    Object.assign(t.car, { belt: true, engine: true, gear: 'D', parking: false, speed: 7 });
+    const begins = ways.roads.at(pts[0][0], pts[0][1], 0, 1)!.road.id === main.road.id ? 0 : Math.min(40, dist(pts[0], town.lanes[main.lanes[0].id].pts[0].slice(0, 2) as Pt));
+    t.clock = 200;
+    while (!red(t.clock + begins / 7 - 1)) t.clock += 0.5;
+    if (wait === undefined) return t.go(pts, 25);
+    const k = pts.findIndex(([x, y]) => (main.at(x, y, 0, 3)?.q ?? 0) + BODY.front - 1.3 > stop.q + wait);
+    if (k < 2) return null;
+    t.stop(pts.slice(0, k + 1), 25);
+    const { x, y, heading } = t.car;
+    t.others = [{ x: x + Math.cos(heading) * 8, y: y + Math.sin(heading) * 8, heading, speed: 0 }];
+    t.wait(4);
+    t.others = [];
+    return t.go([[x, y], ...pts.slice(k + 1)], 25);
+  };
+  const about = (t: Examinee | null) => t?.marks.filter((id) => ['signal', 'over', 'entry', 'place', 'center', 'drift', 'delay'].includes(id)) ?? [];
+
+  it('옆길로 빠지면 큰길의 빨간불에 걸리지 않는다', () => {
+    expect(places.length).toBeGreaterThan(12);
+    for (const place of places) {
+      for (const off of [-0.4, 0, 0.4]) expect(about(pass(place, path(place.slip, off))), `${place.name} ${off}`).toEqual([]);
+      for (const wait of [0.4, 1]) expect(about(pass(place, path(place.slip), wait)), `${place.name} 줄서기 ${wait}`).toEqual([]);
+    }
+  });
+
+  it('옆길로 빠지지 않고 빨간불에 지나가면 실격이다', () => {
+    for (const place of places) expect(about(pass(place, path(place.straight))), place.name).toEqual(['signal']);
+  });
+});
+
 describe('멈춰 있는 동안', () => {
   /** 적색에 정지선 앞에 선다. 녹색이 되려면 left초 남았다. */
   const waiting = (left: number) => {
@@ -386,6 +452,45 @@ describe('멈춰 있는 동안', () => {
     u.others = [{ x: -18, y: -4.8, heading: 0, speed: 0 }];
     u.car.gear = 'N';
     only(u.wait(11));
+  });
+
+  it('안내와 다른 쪽으로 가려고 신호를 기다리는 것은 괜찮다', () => {
+    const wait = (side: 'left' | null, plan: TurnKind) => {
+      const t = new Examinee(town);
+      const { ways } = t;
+      // 직진과 좌회전을 같은 차로에서 하고, 직진 신호가 먼저 켜지는 곳
+      const both = town.roads.flatMap(({ id }) => [ways.of(id, 1), ways.of(id, -1)]).flatMap((way) => {
+        const [stop] = way.stops;
+        const lane = way.lanes.find(({ id }) => ['left', 'straight'].every((kind) => ways.from(way).some((turn) => turn.from === id && turn.kind === kind)) && !ways.from(way).some((turn) => turn.from === id && turn.kind === 'right'));
+        if (!lane || !stop?.ask || stop.junction < 0) return [];
+        for (let time = 200; time < 400; time++) {
+          const during = [0, 2, 4, 6, 8].map((more) => time + more);
+          if (during.every((at) => stop.ask!('straight', at) === 'go' && stop.ask!('left', at) === 'stop')) return [{ way, lane, stop, time }];
+        }
+        return [];
+      });
+      expect(both.length).toBeGreaterThan(0);
+      const [{ way, lane, stop, time }] = both;
+      const pts = slice(lane.pts, 0, lengthOf(lane.pts));
+      const k = pts.findIndex(([x, y, z]) => way.at(x, y, z, 3)!.q > stop.q - 40);
+      const [a, b] = [pts[Math.max(0, k - 1)], pts[Math.max(1, k)]];
+      const far = dist(a, b);
+      const room = stop.q - way.at(a[0], a[1], a[2], 3)!.q - BODY.front - 1;
+      const on = (s: number): Pt => [a[0] + ((b[0] - a[0]) / far) * s, a[1] + ((b[1] - a[1]) / far) * s];
+      t.at(on(room - 25), (Math.atan2(b[1] - a[1], b[0] - a[0]) * 180) / Math.PI);
+      Object.assign(t.car, { belt: true, engine: true, gear: 'D', parking: false, speed: 7, signal: side });
+      t.plan.kinds[stop.junction] = plan;
+      t.clock = time - 20;
+      t.stop([on(room - 25), on(room)], 25);
+      t.car.gear = 'N';
+      t.clock = time;
+      t.wait(7);
+      return t.marks.filter((id) => id === 'delay');
+    };
+    // 직진 신호만 켜져 있다.
+    expect(wait(null, 'straight')).toEqual(['delay']);
+    expect(wait('left', 'straight')).toEqual([]);
+    expect(wait(null, 'left')).toEqual([]);
   });
 
   it('갈 수 있는데 20초 넘게 서 있으면 감점한다', () => {

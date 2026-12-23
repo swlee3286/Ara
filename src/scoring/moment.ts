@@ -178,6 +178,11 @@ export class Moment {
     else this.lamp = side && { side, seconds, run };
   }
 
+  /** 막 갈라진 옆길로 돌고 있는지 */
+  get slipping(): boolean {
+    return this.track.slipping(this.middleOf(this.car));
+  }
+
   /** 갈라진 지 얼마 안 되어 안내받은 옆길로 가는 중일 수 있는지. 두 길이 겹쳐 있어서 아직 큰길에 있는 것처럼 보인다. */
   get leaving(): boolean {
     const { way, since, plan } = this;

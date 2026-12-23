@@ -141,8 +141,16 @@ export interface Exam extends Ride {
   judge: Judge;
 }
 
-/** 코스 하나를 바르게 달리고 채점을 받는다. careless이면 똑같이 달리되 옆을 살피지도, 방향지시등을 켜지도 않는다. */
-export function exam(map: MapData, shapes: Shapes, ground: Surface, course: Course, clock: number, seed: number, each: (judge: Judge, car: Car, s: number) => void = () => {}, careless = false): Exam {
+/** 달리는 방법을 바꿔 볼 때 */
+export interface How {
+  /** 똑같이 달리되 옆을 살피지도, 방향지시등을 켜지도 않는다. */
+  careless?: boolean;
+  /** 안내가 따라가는 길. 코스와 다르면 안내를 자꾸 어기며 달리게 된다. */
+  told?: Route;
+}
+
+/** 코스 하나를 바르게 달리고 채점을 받는다. */
+export function exam(map: MapData, shapes: Shapes, ground: Surface, course: Course, clock: number, seed: number, { careless, told = course.route }: How = {}, each: (judge: Judge, car: Car, s: number) => void = () => {}): Exam {
   const router = new Router(map);
   const ways = new Ways(shapes.roads, shapes.signals);
   const plan = planDrive(ways, course.route);
@@ -181,7 +189,7 @@ export function exam(map: MapData, shapes: Shapes, ground: Surface, course: Cour
       signal: (s) => at(plan.lamps, s),
       begin: (crowd, car, pass) => {
         mine = car;
-        guide.follow(course.goal, course.route, car);
+        guide.follow(course.goal, told, car);
         judge = new Judge(ways, aroundOf(crowd, shapes.walls));
         judge.place(car);
         if (careless) return;

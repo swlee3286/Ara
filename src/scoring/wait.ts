@@ -68,14 +68,18 @@ export class Wait implements Rule {
   }
 
   /** go: 맨 앞에서 보고 있는 신호가 내가 갈 쪽으로 켜져 있다, wait: 신호를 기다린다, none: 신호와 상관없다. */
-  private signal({ way, nose, u, plan, clock, ways, leaving }: Moment, { q, ask, junction }: Stop): 'go' | 'wait' | 'none' {
+  private signal({ way, nose, u, plan, lamp, clock, ways, leaving }: Moment, { q, ask, junction }: Stop): 'go' | 'wait' | 'none' {
     // 옆길로 빠지는 중이면 큰길의 신호를 따르지 않는다.
     if (leaving) return 'wait';
     if (!ask) return 'none';
     const plans = junction >= 0 ? plan.kindAt(junction) : 'straight';
     const lane = way!.laneAt(u);
     const own = ways.from(way!).filter((t) => ways.map.lanes[t.from].index === lane).map((t) => t.kind);
-    const kinds: TurnKind[] = plans && (junction < 0 || own.includes(plans)) ? [plans] : own;
+    // 안내와 다른 쪽으로 가려고 기다릴 수도 있다. 방향지시등이 꺼져 있으면 직진하려는 것인지, 켜는 것을 잊은 것인지 알 수 없다.
+    const side = lamp?.side;
+    const meant = own.filter((kind) => (side === 'left' ? kind === 'left' || kind === 'uturn' : side ? kind === side : kind === 'straight' || kind === plans));
+    const able = meant.length ? meant : own;
+    const kinds: TurnKind[] = plans && (junction < 0 || (side && able.includes(plans))) ? [plans] : able;
     // 우회전은 건너는 사람과 차를 보고 가야 하므로 재촉하지 않는다.
     if (!kinds.length || kinds.includes('right') || !kinds.every((kind) => ask(kind, clock) === 'go')) return 'wait';
     return q - nose < LINE.near ? 'go' : 'none';
