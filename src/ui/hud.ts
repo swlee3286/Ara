@@ -5,7 +5,7 @@ import type { Step } from '../course/route';
 import type { TurnKind } from '../map/types';
 import { el, find } from './dom';
 import { icon, ICONS, LANE_ICONS } from './icons';
-import { meters, placeOf } from './navi';
+import { meters, placeOf, toGo } from './navi';
 
 interface Task {
   keys: string[];
@@ -81,8 +81,7 @@ export class Hud {
     this.limit.classList.toggle('school', school);
 
     const lanes = step && step.ways.length > 1 && distance < 350 ? step : null;
-    const { distance: left, seconds } = guide.left;
-    const rest = `${meters(left)} · ${Math.max(1, Math.round(seconds / 60))}분 남음`;
+    const rest = toGo(guide.left, ' 남음');
     const key = step ? [step.at, step.kind, meters(distance), after?.at, lanes !== null, rest].join() : '';
     if (key === this.guided) return;
     this.guided = key;

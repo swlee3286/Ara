@@ -31,6 +31,8 @@ const ALLEY = 100;
 const WAY: Record<Turn['kind'], number> = { straight: 1, merge: 1, left: 1, right: 1, uturn: 0.3 };
 /** 골목에서 마칠 수 있을 때 정말 거기서 마칠 확률 */
 const HOME = 0.2;
+/** 코스에서 골목이 차지해도 되는 비율과, 그보다 많은 골목 1m를 겹치는 길 몇 m로 칠지 */
+const WINDING = { free: 0.1, weight: 3 };
 /** 아직 모자란 것(좌회전, 우회전, 차로 변경)이 들어 있는 길은 이만큼 더 자주 고른다. */
 const LACK = 2.5;
 
@@ -136,11 +138,17 @@ export class Courses {
         const course = this.trace(from, (first + i) % WALKS);
         if (!course || skip.has(course.number)) continue;
         const again = course.route.legs.reduce((sum, { road, from, to }) => sum + (to - from) * (past.get(road) ?? 0), 0);
-        const rank = [...gradeOf(course), again];
+        const rank = [...gradeOf(course), again + this.windingOf(course.route)];
         if (rank[0] < NONE && (!best || less(rank, best.rank))) best = { course, rank };
       }
     }
     return best?.course ?? null;
+  }
+
+  /** 골목을 맴도는 정도. 겹치는 길을 피하느라 골목만 고르지 않게, 골목이 많은 만큼(m) 겹치는 길로 친다. */
+  private windingOf({ legs, length }: Route): number {
+    const alley = legs.reduce((sum, { road, from, to }) => sum + (isBig(this.map.roads[road]) ? 0 : to - from), 0);
+    return Math.max(0, alley - length * WINDING.free) * WINDING.weight;
   }
 
   private trace(start: Start, walk: number): Course | null {

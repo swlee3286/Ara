@@ -76,6 +76,11 @@ export function meters(d: number): string {
   return `${Math.max(0, Math.round(d / 10) * 10)}m`;
 }
 
+/** 화면에 쓰는 남은 거리와 시간. tail은 시간 뒤에 붙이는 말 */
+export function toGo({ distance, seconds }: { distance: number; seconds: number }, tail = ''): string {
+  return `${meters(distance)} · ${seconds < 30 ? '곧 도착' : `${Math.max(1, Math.round(seconds / 60))}분${tail}`}`;
+}
+
 /** 안내 상자에 적는 곳 이름 */
 export const placeOf = ({ kind, name, road }: Step): string => (kind === 'arrive' ? name || '목적지' : name || (road ? `${road} 쪽` : '교차로'));
 
@@ -424,8 +429,7 @@ export class Navi extends Screen {
     write(clock(minutes), W - 20, 'right', '#b9c5d1');
     write(road, W * 0.5, 'center', '#ffffff', 30);
     if (guide.route) {
-      const { distance, seconds } = guide.left;
-      write(`${meters(distance)} · ${Math.max(1, Math.round(seconds / 60))}분`, 20, 'left', '#7fd0ff');
+      write(toGo(guide.left), 20, 'left', '#7fd0ff');
     }
     if (!guide.limit) return;
     const [x, top] = [58, H - BAR - 56];
