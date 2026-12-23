@@ -30,6 +30,8 @@ const ASTRAY = 18;
 const CHAIN = 130;
 /** 어린이보호구역에 들어섰다고 다시 말하기까지 지나야 하는 시간(초) */
 const AGAIN = 60;
+/** 다른 말을 한 뒤 이만큼은 기다렸다가 말한다(초). */
+const PAUSE = 6;
 
 export const SHORT: Record<StepKind, string> = {
   left: '좌회전',
@@ -90,7 +92,11 @@ export class Guide {
   private callee: Step | null = null;
   /** 다음 말 앞에 붙일 말 */
   private opening = '';
+  /** 어린이보호구역이라고 말해야 하는지, 마지막으로 말한 뒤 지난 시간(초) */
+  private warn = false;
   private rest = Infinity;
+  /** 무엇이든 말한 뒤 지난 시간(초) */
+  private quiet = Infinity;
   /** 새 길을 다시 찾아보기까지 남은 시간(초) */
   private retry = 0;
   /** 갈 길이 없다고 이미 말했는지 */
@@ -170,7 +176,8 @@ export class Guide {
     const gone = this.last ? Math.hypot(p[0] - this.last[0], p[1] - this.last[1]) : 0;
     this.last = p;
     this.rest += dt;
-    const entered = here && !junction ? this.watchLimit(this.router.map.roads[here.road], here.s) : false;
+    this.quiet += dt;
+    if (here && !junction) this.watchLimit(this.router.map.roads[here.road], here.s);
     let text = '';
     if (this.route) {
       this.follow(here, junction?.id ?? -1, gone);
@@ -178,19 +185,22 @@ export class Guide {
       if (this.miss > ASTRAY && here && !junction && this.retry <= 0) this.search(here);
       text = this.speak();
     }
-    if (entered && !text && this.rest > AGAIN) {
+    if (this.warn && !text && this.quiet > PAUSE) {
+      this.warn = false;
       this.rest = 0;
       text = '어린이보호구역입니다. 시속 30킬로미터 이하로 달리세요.';
     }
-    if (text) this.say(text);
+    if (!text) return;
+    this.quiet = 0;
+    this.say(text);
   }
 
-  /** 제한속도를 새로 읽는다. 방금 어린이보호구역에 들어섰으면 true */
-  private watchLimit(road: Road, s: number): boolean {
+  /** 제한속도와 어린이보호구역을 새로 읽는다. */
+  private watchLimit(road: Road, s: number): void {
     const before = this.school;
     this.limit = speedParts(road).find((p) => s >= p.from - 0.01 && s <= p.to + 0.01)?.speed ?? this.limit;
     this.school = road.zones.some(([a, b]) => s >= a && s <= b);
-    return this.school && !before;
+    this.warn = this.school && (this.warn || (!before && this.rest > AGAIN));
   }
 
   private take(route: Route, opening: string): void {

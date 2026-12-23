@@ -214,6 +214,16 @@ describe('안내', () => {
     expect(limits[0]).toBeGreaterThan(30);
     expect(limits.at(-1)).toBe(30);
     expect(guide.school).toBe(true);
-    expect(heard).toEqual(['어린이보호구역입니다. 시속 30킬로미터 이하로 달리세요.']);
+    const school = '어린이보호구역입니다. 시속 30킬로미터 이하로 달리세요.';
+    expect(heard).toEqual([school]);
+    // 보호구역 안에서 안내를 시작하면 길을 먼저 말하고 조금 있다가 말한다.
+    const [at, end] = [along(lane.pts, road.zones[0][0] + 10), along(lane.pts, Infinity)];
+    const inside = { x: at.p[0], y: at.p[1], z: at.p[2], heading: at.heading };
+    const goal = [...router.reach(router.spotAt(road, road.zones[0][0] + 10, [inside.x, inside.y], inside.heading))].map((k) => Number(k.split(':')[0])).find((id) => dist(roads[id].pts[0], end.p) > 900)!;
+    const again = new Guide(router, index, (t) => heard.push(t));
+    expect(again.begin({ road: goal, s: roads[goal].length / 2, p: [0, 0], name: '' }, inside)).toBe(true);
+    heard.length = 0;
+    for (let i = 0; i < 40; i++) again.update(inside, 0.2);
+    expect(heard).toEqual([expect.stringMatching(/^안내를 시작합니다/), school]);
   });
 });
