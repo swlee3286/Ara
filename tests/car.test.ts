@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { BODY, Car, type Ground, type Pedals } from '../src/car/car';
 import { Keys, type Press } from '../src/car/keys';
 import { Walls } from '../src/map/walls';
+import { faceOf } from '../src/ui/cluster';
 import { Quality } from '../src/ui/quality';
 
 const FLAT: Ground = { height: () => 0, blocked: () => null };
@@ -184,13 +185,21 @@ describe('키보드', () => {
   });
 });
 
+describe('계기판', () => {
+  it('차에 딸린 동네 지도까지 훑지 않고 보이는 것만 견준다', () => {
+    const car = ready();
+    const face = faceOf({ ...car, speed: -36.4, lit: 'left' });
+    expect(face).toEqual({ speed: 36, gear: 'D', engine: true, belt: false, parking: false, lit: 'left' });
+  });
+});
+
 describe('그림 단계', () => {
   afterEach(() => void vi.unstubAllGlobals());
 
   const fresh = (saved?: object) => {
     let kept = saved ? JSON.stringify(saved) : null;
     vi.stubGlobal('localStorage', { getItem: () => kept, setItem: (_: string, v: string) => void (kept = v) });
-    return { quality: new Quality(), kept: () => JSON.parse(kept ?? '{}') as { picture?: string; level?: number } };
+    return { quality: new Quality(), kept: () => JSON.parse(kept ?? '{}') as { picture?: string; fit?: number } };
   };
   const run = (quality: Quality, ms: number, frames: number) => {
     for (let i = 0; i < frames; i++) quality.measure(ms);
@@ -203,8 +212,8 @@ describe('그림 단계', () => {
     expect(quality.now.scale).toBe(1);
     quality.guess(30);
     expect(quality.now.scale).toBeLessThan(0.8);
-    const { level } = kept();
-    expect(fresh({ picture: 'auto', level }).quality.now).toEqual(quality.now);
+    const { fit } = kept();
+    expect(fresh({ picture: 'auto', fit }).quality.now).toEqual(quality.now);
   });
 
   it('자동이면 끊길 때 낮추고 여유가 있으면 다시 높인다', () => {

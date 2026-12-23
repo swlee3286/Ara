@@ -19,6 +19,10 @@ export interface Dials {
   lit: Side | null;
 }
 
+/** 계기판에 보이는 것만 고른다. 차를 통째로 받아도 동네 지도처럼 큰 것이 딸려 오지 않게 하나씩 옮겨 적는다. */
+export const faceOf = ({ speed, gear, engine, belt, parking, lit }: Dials) => ({ speed: Math.round(Math.abs(speed)), gear, engine, belt, parking, lit });
+type Face = ReturnType<typeof faceOf>;
+
 const COLORS = { back: '#0c1016', line: '#2a333e', ink: '#f4f7fa', dim: '#7c8894', faint: '#39434e', green: '#37e07a', red: '#ff5a4d', blue: '#58b7ff' };
 
 /** 그림판 하나를 차 안 화면으로 쓴다. */
@@ -46,15 +50,15 @@ export class Cluster extends Screen {
 
   /** 바뀐 것이 있을 때만 다시 그린다. */
   show(dials: Dials): void {
-    const shown = { ...dials, speed: Math.round(Math.abs(dials.speed)) };
-    const key = JSON.stringify(shown);
+    const face = faceOf(dials);
+    const key = Object.values(face).join();
     if (key === this.last) return;
     this.last = key;
-    this.paint(shown);
+    this.paint(face);
     this.texture.needsUpdate = true;
   }
 
-  private paint({ speed, gear, engine, belt, parking, lit }: Dials): void {
+  private paint({ speed, gear, engine, belt, parking, lit }: Face): void {
     const { ctx } = this;
     ctx.fillStyle = COLORS.back;
     ctx.fillRect(0, 0, W, H);

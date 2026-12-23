@@ -37,9 +37,10 @@ export class Quality {
 
   constructor() {
     try {
-      const { picture, level } = JSON.parse(localStorage.getItem(SAVED) ?? '{}') as { picture?: Picture; level?: number };
+      // 전에 level로 저장한 단계는 게임이 느릴 때 잰 것이라 쓰지 않고 새로 잰다.
+      const { picture, fit } = JSON.parse(localStorage.getItem(SAVED) ?? '{}') as { picture?: Picture; fit?: number };
       if (picture === 'auto' || (picture && picture in FIXED)) this.chosen = picture;
-      if (level !== undefined && level in LEVELS) Object.assign(this, { level, tried: true });
+      if (fit !== undefined && fit in LEVELS) Object.assign(this, { level: fit, tried: true });
     } catch {
       // 저장한 것이 없거나 읽을 수 없으면 처음부터 맞춘다.
     }
@@ -107,7 +108,7 @@ export class Quality {
 
   private save(): void {
     try {
-      localStorage.setItem(SAVED, JSON.stringify({ picture: this.chosen, ...(this.tried && { level: this.level }) }));
+      localStorage.setItem(SAVED, JSON.stringify({ picture: this.chosen, ...(this.tried && { fit: this.level }) }));
     } catch {
       // 저장이 막힌 브라우저에서는 켤 때마다 새로 맞춘다.
     }

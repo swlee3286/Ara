@@ -332,7 +332,8 @@ export class Drive {
     inner.quaternion.copy(head);
 
     const lit = car.signal && Math.floor(this.blink / BLINK) % 2 === 0 ? car.signal : null;
-    this.cockpit.update(outer.position, body, car.heading, car.steer, { ...car, speed: car.speed * 3.6, lit }, dt);
+    const { gear, engine, belt, parking, signal } = car;
+    this.cockpit.update(outer.position, body, car.heading, car.steer, { speed: car.speed * 3.6, gear, engine, belt, parking, signal, lit }, dt);
     this.cockpit.navi.update(car, this.guide, this.road, this.running ? dt : 0, this.stale);
     this.world.mark(this.guide.end);
     this.world.update(outer.position.x, outer.position.y, outer.position.z, car.heading);
