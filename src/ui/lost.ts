@@ -4,6 +4,8 @@
  * 자꾸 끊기면 그만두고, 까닭을 찾는 데 쓸 것을 화면에 적는다.
  */
 import type { Pose } from '../car/car';
+import type { Story } from '../park/judge';
+import type { Drill } from '../park/lesson';
 import type { Sheet } from '../scoring/judge';
 import { button, el, find } from './dom';
 import type { Mode } from './mode';
@@ -21,6 +23,8 @@ export interface Ride {
   pose: Pose;
   /** 시험 코스의 번호와 남은 토막의 수, 달리는 방법, 하던 채점, 이미 끝내고 결과를 보던 중이었으면 어떻게 언제 끝냈는지. 자유롭게 달리는 중이면 null */
   exam: { number: string; left: number; mode: Mode; sheet: Sheet; ended: { how: 'done' | 'stopped'; at: number } | null } | null;
+  /** 주차 연습의 칸과 그때까지 있었던 일, 도움말을 켰는지, 시범을 보던 중인지. 하지 않았으면 null */
+  park: { drill: Drill; story: Story; help: boolean; demo: boolean } | null;
   /** 목적지로 안내하던 중인지 */
   guided: boolean;
   /** 달린 거리(m)와 시간(초) */

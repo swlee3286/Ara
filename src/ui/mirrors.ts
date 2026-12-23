@@ -1,11 +1,12 @@
-/** 룸미러와 사이드미러에 비치는 풍경. 한 번에 하나씩 돌아가며 새로 그린다. */
+/** 룸미러와 사이드미러에 비치는 풍경, 후방 카메라가 보는 풍경. 한 번에 하나씩 돌아가며 새로 그린다. */
 import { Mesh, PerspectiveCamera, Quaternion, Scene, Vector3, WebGLRenderTarget, type Camera, type Material, type Texture, type WebGLRenderer } from 'three';
 import { simplify, type Light } from '../map/light';
 import type { Detail, World } from '../map/world';
+import { Guides } from './backup';
 import { SMOOTH } from './board';
 import { buildFlanks, buildRear } from './body';
 import { carSkin, type Ride } from './finish';
-import { EYE, MIRRORS, type MirrorName } from './shell';
+import { EYE, MIRRORS, SCREEN, type MirrorName } from './shell';
 
 interface Mirror {
   camera: PerspectiveCamera;
@@ -14,7 +15,7 @@ interface Mirror {
   at: Vector3;
   /** 차 앞쪽을 기준으로 거울이 보여 주는 방향 */
   way: Quaternion;
-  /** 거울에 함께 비치는 내 차 */
+  /** 거울에 함께 비치는 내 차나 카메라 그림에 겹치는 안내선 */
   body: Mesh;
   /** 거울 그림의 가로와 세로 점 수 */
   size: [w: number, h: number];
@@ -60,11 +61,17 @@ export function onTop(renderer: WebGLRenderer, scene: Scene, inner: Camera): voi
 }
 
 const degrees = Math.PI / 180;
+/** 가운데 화면이 보이는 쪽(라디안) */
+const SCREEN_WAY = Math.atan2(SCREEN.at.elements[13], SCREEN.at.elements[12]);
 
 export class Mirrors {
   private readonly list: [MirrorName, Mirror][];
+  /** 뒷범퍼 위에서 아래를 내려다보는 카메라 */
+  private readonly rear: Mirror;
+  private readonly guides = new Guides();
   private readonly scene = new Scene();
   private next = 0;
+  private turn = 0;
   private plain = false;
   private frame = 0;
 
@@ -88,10 +95,12 @@ export class Mirrors {
       ['left', make(outside, 288, 184, 36, [2.0, 1.02, 0.98], 180 - 14, -3)],
       ['right', make(outside, 288, 180, 36, [2.0, -1.02, 0.98], 180 + 14, -3)],
     ];
+    this.scene.add(this.guides);
+    this.rear = make(this.guides, 384, 205, 116, [-0.97, 0, 0.94], 180, -31);
   }
 
-  get textures(): Record<MirrorName, Texture> {
-    return Object.fromEntries(this.list.map(([name, m]) => [name, m.target.texture])) as Record<MirrorName, Texture>;
+  get textures(): Record<MirrorName | 'rear', Texture> {
+    return Object.fromEntries([...this.list, ['rear', this.rear] as const].map(([name, m]) => [name, m.target.texture])) as Record<MirrorName | 'rear', Texture>;
   }
 
   /** 얼마나 자세히 그릴지 바꾼다. */
@@ -100,26 +109,33 @@ export class Mirrors {
     this.plain = plain;
     simplify(this.scene, plain);
     const scale = plain ? PLAIN.scale : 1;
-    for (const [, { target, size: [w, h] }] of this.list) {
+    for (const { target, size: [w, h] } of [...this.list.map(([, mirror]) => mirror), this.rear]) {
       target.samples = plain ? 0 : SMOOTH;
       target.setSize(Math.round(w * scale), Math.round(h * scale));
       target.dispose();
     }
   }
 
-  /** car는 차의 자세, p는 뒷바퀴 축 바닥, look은 고개를 돌린 각도. all이면 모두, 아니면 보이는 것 가운데 다음 하나만 그린다. */
-  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, look: number, all = false): void {
-    const seen = this.list.filter(([name]) => all || Math.abs(Math.atan2(MIRRORS[name].at[1], MIRRORS[name].at[0]) - look) < ASIDE);
-    if (!seen.length || (this.plain && !all && ++this.frame % PLAIN.every)) return;
+  /**
+   * car는 차의 자세, p는 뒷바퀴 축 바닥, look은 고개를 돌린 각도. all이면 모두, 아니면 보이는 것 가운데 다음 하나만 그린다.
+   * back은 후진할 때 앞바퀴가 꺾인 각도이다. 그동안에는 후방 카메라와 거울을 번갈아 그린다. 후진하지 않으면 null
+   */
+  draw(renderer: WebGLRenderer, world: World, p: Vector3, car: Quaternion, look: number, back: number | null, all = false): void {
+    const near = (way: number) => all || Math.abs(way - look) < ASIDE;
+    const seen = this.list.filter(([name]) => near(Math.atan2(MIRRORS[name].at[1], MIRRORS[name].at[0]))).map(([, mirror]) => mirror);
+    const rear = back !== null && near(SCREEN_WAY) ? [this.rear] : [];
+    if (!(seen.length + rear.length) || (this.plain && !all && ++this.frame % PLAIN.every)) return;
+    if (back !== null) this.guides.bend(back);
+    const one = rear.length && (!seen.length || this.turn++ % 2 === 0) ? rear : [seen[this.next++ % seen.length]];
     world.mirrored = true;
-    for (const [, { camera, target, at, way, body }] of all ? seen : [seen[this.next++ % seen.length]]) {
+    for (const { camera, target, at, way, body } of all ? [...seen, ...rear] : one) {
       camera.position.copy(at).applyQuaternion(car).add(p);
       camera.quaternion.copy(car).multiply(way);
       // 내 차는 운전자의 눈을 기준으로 한 자리에서 본다.
       const inner = camera.clone();
       inner.position.set(at.x - EYE.x, at.y - EYE.y, at.z - EYE.z);
       inner.quaternion.copy(way);
-      for (const [, m] of this.list) m.body.visible = m.body === body;
+      for (const part of this.scene.children) part.visible = part === body;
       renderer.setRenderTarget(target);
       renderer.clear();
       inFront(renderer, this.scene, inner, world.scene, camera);

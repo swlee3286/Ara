@@ -4,6 +4,7 @@
  * 알려 준 대로 하지 못해도 그 자리에서 다시 길을 찾아 이어서 알려 준다.
  */
 import { CREEP, TIGHT_TURN, WHEELBASE, type Gear, type Pose } from '../car/car';
+import { fitOf, LIMIT } from './judge';
 import { Planner, type Hands, type Plan } from './plan';
 import { follow, spotOf, type Leg, type Room, type Spot, type Wheel } from './path';
 
@@ -67,10 +68,10 @@ const TOUCH = 0.05;
  */
 const TRIM = { rate: 0.5, dead: 0.1, most: 0.13, end: 0.9, on: 0.035, off: 0.008, settled: 0.3, reach: 0.55, side: 0.42, turn: 0.14 };
 /**
- * 이만하면 잘 세운 것으로 보는 자리. 세울 자리보다 앞으로 short, 뒤로 over만큼(m) 벗어나도 되고, 옆으로 side(m), 각도로 turn(라디안)까지 봐준다.
+ * 이만하면 잘 세운 것으로 보는 자리. 세울 자리보다 앞으로 short, 뒤로 over만큼(m) 벗어나도 되고, 옆과 각도는 깎이지 않을 만큼이면 된다.
  * 여러 번 고쳐도 잘 안 되면 한 번에 step만큼 더 봐주고, 가장 많이 봐줄 때 more만큼 더한다.
  */
-const FINE = { reverse: { short: 0.3, over: 0.14 }, parallel: { short: 0.95, over: 0.32 }, side: 0.23, turn: 0.052, step: 0.25, more: { side: 0.12, turn: 0.055 } };
+const FINE = { reverse: { short: 0.3, over: 0.14 }, parallel: { short: 0.95, over: 0.32 }, side: LIMIT.side - 0.02, turn: 0.052, step: 0.25, more: { side: 0.12, out: 0.1, turn: 0.055 } };
 
 /** 브레이크를 밟기 시작해서 멈출 때까지 가는 거리(m) */
 export const stopping = (speed: number): number => speed * (0.15 + 0.1 * speed);
@@ -114,9 +115,12 @@ export class Coach {
     const { u, v, turn } = this.spot;
     const { settled } = this;
     if (settled && Math.hypot(u - settled.u, v - settled.v) < 0.08) return true;
-    const { short, over } = FINE[this.room.bay.kind];
+    const { bay } = this.room;
+    const { short, over } = FINE[bay.kind];
+    if (u > short || u < -over) return false;
+    const { left, right } = fitOf(bay, this.spot);
     const kind = Math.min(1, Math.max(0, this.turns - 1) * FINE.step);
-    return u < short && u > -over && Math.abs(v) < FINE.side + kind * FINE.more.side && Math.abs(turn) < FINE.turn + kind * FINE.more.turn;
+    return Math.min(left, right) > -LIMIT.out - kind * FINE.more.out && Math.abs(v) < FINE.side + kind * FINE.more.side && Math.abs(turn) < FINE.turn + kind * FINE.more.turn;
   }
 
   update(car: Driven, dt: number): Task {
@@ -158,8 +162,9 @@ export class Coach {
     asked.wheel = Math.max(asked.wheel, Math.abs(wheel));
     if (act === 'stop' ? brake === 0 : Math.abs(wheel) > asked.wheel - 0.02) return;
     this.asked = null;
-    // 말하기 전에 이미 하고 있던 것은 세지 않는다.
-    if (asked.time > REACT.sooner) this.react = Math.min(REACT.most, Math.max(REACT.least, react + (asked.time - react) * REACT.mix));
+    // 말하자마자 한 것은 이미 하려던 것일 수 있으니 조금만 고친다.
+    const mix = REACT.mix * Math.min(1, asked.time / REACT.sooner);
+    this.react = Math.min(REACT.most, Math.max(REACT.least, react + (asked.time - react) * mix));
   }
 
   /** 하던 길을 지금 자리에 맞게 고치고, 맞지 않거나 막 멈췄으면 새로 찾는다. */

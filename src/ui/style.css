@@ -266,6 +266,126 @@ kbd + kbd {
   opacity: 1;
 }
 
+/* 주차 연습: 지금 할 일 한 줄. 도로 이름이 있던 자리에 뜬다. */
+#hud.lesson #top {
+  display: none;
+}
+
+#coach {
+  position: absolute;
+  top: 14px;
+  left: 45%;
+  width: max-content;
+  max-width: min(600px, 34vw, 90vw - 632px);
+  overflow: hidden;
+  padding: 11px 16px 13px;
+  border-radius: 12px;
+  background: rgba(18, 24, 32, 0.92);
+  text-align: center;
+  text-wrap: balance;
+  transform: translateX(-50%);
+}
+
+#coach p {
+  margin-bottom: 2px;
+  font-size: 23px;
+  font-weight: 700;
+  line-height: 1.5;
+}
+
+#coach kbd {
+  min-width: 34px;
+  margin: 0 2px;
+  padding: 0 9px 3px;
+  font-size: 20px;
+  line-height: 1.3;
+}
+
+#coach em {
+  margin-right: 9px;
+  padding: 1px 8px 2px;
+  border-radius: 5px;
+  background: #0a6a45;
+  color: #fff;
+  font-size: 13.5px;
+  font-style: normal;
+  font-weight: 700;
+}
+
+#coach small {
+  display: block;
+  color: #cfd8e1;
+  font-size: 15.5px;
+}
+
+#coach.plain small {
+  display: none;
+}
+
+#coach.plain p {
+  font-size: 18px;
+}
+
+#coach.halt {
+  background: #b3181f;
+}
+
+#coach.halt small {
+  color: #fff;
+}
+
+/* 남은 거리나 핸들을 돌린 만큼 */
+#coach .gauge {
+  position: relative;
+  height: 9px;
+  margin: 9px 58px 0 0;
+  border-radius: 5px;
+  background: rgba(255, 255, 255, 0.2);
+  visibility: hidden;
+}
+
+#coach .gauge.on {
+  visibility: visible;
+}
+
+#coach .gauge i {
+  display: block;
+  height: 100%;
+  border-radius: 5px;
+  background: #ffc928;
+  transform-origin: left;
+}
+
+#coach .gauge span {
+  position: absolute;
+  top: -7px;
+  left: 100%;
+  width: 58px;
+  font-size: 15px;
+  font-weight: 700;
+  text-align: right;
+}
+
+/* 위에서 본 그림 */
+#bird {
+  width: 292px;
+  overflow: hidden;
+  border-radius: 12px;
+  background: var(--panel);
+}
+
+#bird canvas {
+  display: block;
+  width: 100%;
+  height: min(262px, 33vh);
+}
+
+#bird p {
+  padding: 6px 13px 8px;
+  font-size: 14px;
+  white-space: nowrap;
+}
+
 #side {
   position: absolute;
   top: 14px;
@@ -722,6 +842,10 @@ kbd + kbd {
   background: #b5403a;
 }
 
+.license .line i.park {
+  background: #0a6a45;
+}
+
 .license .often {
   display: grid;
   gap: 1px;
@@ -910,28 +1034,32 @@ kbd + kbd {
   font-size: 18px;
 }
 
-/* 연습과 실전 */
+/* 연습과 실전, 주차 연습 */
 .buttons .mode {
+  --tint: var(--accent);
+  --over: #4a93ec;
   display: grid;
   gap: 5px;
   align-content: start;
   padding: 15px 18px 17px;
   border-color: transparent;
-  background: var(--accent);
+  background: var(--tint);
   color: #fff;
   text-align: left;
 }
 
 .buttons .mode:hover {
-  background: #4a93ec;
+  background: var(--over);
 }
 
-.buttons .mode + .mode {
-  background: #b5403a;
+.buttons .mode.real {
+  --tint: #b5403a;
+  --over: #c9534c;
 }
 
-.buttons .mode + .mode:hover {
-  background: #c9534c;
+.buttons .mode.park {
+  --tint: #0a6a45;
+  --over: #138459;
 }
 
 .mode b {
@@ -1088,6 +1216,234 @@ kbd + kbd {
 .card dt {
   min-width: 132px;
   white-space: nowrap;
+}
+
+/* 주차 연습 고르기와 결과 */
+
+#park {
+  position: fixed;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  padding: 16px;
+  overflow: auto;
+  background: rgba(10, 15, 21, 0.45);
+}
+
+.drills {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 16px;
+  margin: 16px 0 20px;
+}
+
+.drill {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  overflow: hidden;
+  padding-bottom: 16px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.07);
+  line-height: 1.45;
+}
+
+.drill canvas {
+  width: 100%;
+  height: clamp(170px, 31vh, 236px);
+  margin-bottom: 8px;
+}
+
+.drill > :not(canvas) {
+  margin-inline: 17px;
+}
+
+.drill h2 {
+  margin-block: 0;
+  font-size: 21px;
+}
+
+.drill p {
+  flex: 1;
+  font-size: 15px;
+}
+
+.drill small {
+  color: #ffe08a;
+  font-size: 14px;
+}
+
+.drill > div {
+  display: grid;
+  grid-template-columns: 1.5fr 1fr;
+  gap: 9px;
+  margin-top: 9px;
+}
+
+.rules summary {
+  width: max-content;
+  padding: 4px 0;
+  color: var(--muted);
+  font-size: 14.5px;
+  cursor: pointer;
+}
+
+.rules ul {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 0 26px;
+  margin-top: 6px;
+  font-size: 14.5px;
+  line-height: 1.5;
+}
+
+.rules li {
+  padding: 7px 0 8px;
+  border-top: 1px solid var(--line);
+}
+
+.rules :is(b, span) {
+  display: block;
+}
+
+.rules span {
+  color: var(--muted);
+}
+
+.parked {
+  display: grid;
+  grid-template: minmax(0, 1fr) auto / minmax(0, 366px) minmax(0, 1fr);
+  gap: 0 26px;
+  height: min(620px, 100vh - 32px);
+  padding-top: 24px;
+}
+
+.parked .sheet {
+  padding: 0;
+  background: none;
+}
+
+.parked figure {
+  position: relative;
+  min-height: 0;
+  margin: 0;
+  overflow: hidden;
+  border-radius: 12px;
+}
+
+.parked canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 양옆의 선까지 남은 거리 */
+.parked figure span {
+  position: absolute;
+  top: 50%;
+  padding: 4px 9px 6px;
+  border-radius: 8px;
+  background: rgba(18, 24, 32, 0.88);
+  font-size: 17px;
+  font-weight: 700;
+  text-align: center;
+  transform: translateY(-50%);
+}
+
+.parked figure small {
+  display: block;
+  color: var(--muted);
+  font-size: 12.5px;
+  font-weight: 400;
+}
+
+.parked .left {
+  left: 9px;
+}
+
+.parked .right {
+  right: 9px;
+}
+
+.parked .out {
+  background: #b3181f;
+}
+
+.parked dl {
+  grid-template-columns: repeat(3, auto);
+  margin-top: 14px;
+  padding-top: 13px;
+}
+
+.parked dl div {
+  display: block;
+}
+
+.parked dt {
+  min-width: 0;
+  color: var(--muted);
+  font-size: 13.5px;
+}
+
+.parked dd {
+  font-size: 19px;
+  font-weight: 700;
+}
+
+.parked li {
+  display: block;
+  padding: 10px 0 11px;
+  border-top: 1px solid var(--line);
+}
+
+/* 시범에서 한 차례 */
+.parked .steps {
+  counter-reset: step;
+  font-size: 15.5px;
+  line-height: 1.45;
+}
+
+.parked .steps li {
+  display: flex;
+  gap: 12px;
+  align-items: baseline;
+}
+
+.parked .steps li::before {
+  counter-increment: step;
+  content: counter(step);
+  color: #ffc928;
+  font-size: 18px;
+  font-weight: 700;
+}
+
+.parked li p {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 1px 14px;
+  font-size: 14.5px;
+  line-height: 1.42;
+}
+
+.parked li p span {
+  grid-column: 1 / -1;
+}
+
+.parked li em.fail {
+  color: #ff8a80;
+}
+
+.parked .buttons {
+  grid-column: 1 / -1;
+  grid-template-columns: repeat(4, 1fr);
+  margin: 18px 0 0;
+}
+
+.parked .buttons .main {
+  grid-column: auto;
+  padding: 11px 18px;
+  font-size: inherit;
 }
 
 /* 출발 지점 고르기 */
@@ -1614,6 +1970,17 @@ kbd + kbd {
     order: -1;
   }
 
+  .parked {
+    grid-template: 210px auto auto / minmax(0, 1fr);
+    gap: 16px 0;
+    height: auto;
+  }
+
+  .parked .buttons {
+    grid-template-columns: 1fr 1fr;
+    margin-top: 0;
+  }
+
   .sheet {
     padding: 14px 16px;
   }
@@ -1638,7 +2005,9 @@ kbd + kbd {
   }
 
   .card dl,
-  .criteria ul {
+  .criteria ul,
+  .rules ul,
+  .drills {
     grid-template-columns: 1fr;
   }
 

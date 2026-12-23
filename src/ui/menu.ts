@@ -13,12 +13,14 @@ export type Page = 'start' | 'pause';
 /** 화면에 적을 것 */
 export interface State {
   page: Page;
-  /** 운전하는 사람의 이름과 그 사람이 연습과 실전에서 남긴 기록. 이름 없이 달리면 null */
-  driver: { name: string; records: Record<Mode, string> } | null;
+  /** 운전하는 사람의 이름과 그 사람이 연습과 실전, 주차 연습에서 남긴 기록. 이름 없이 달리면 null */
+  driver: { name: string; records: Record<Mode | 'park', string> } | null;
   /** 출발 지점의 도로 이름 */
   place: string;
   /** 달리는 시험 코스의 번호와 방법, 지금까지의 점수. 자유롭게 달리는 중이면 null */
   exam: { number: string; mode: Mode; score: string } | null;
+  /** 하고 있는 주차 연습의 이름과, 도움말을 켰는지, 시범을 보고 있는지. 하지 않으면 null */
+  park: { name: string; help: boolean; demo: boolean } | null;
   /** 정해 둔 목적지 이름. 없으면 빈 글자 */
   goal: string;
   /** 먼저 알릴 말 */
@@ -32,6 +34,14 @@ export interface MenuActions {
   free: () => void;
   /** 연습이나 실전을 할 시험 코스 고르기 */
   course: (mode: Mode) => void;
+  /** 주차 연습 고르기 */
+  park: () => void;
+  /** 하던 주차 연습을 다른 칸에서 하기 */
+  elsewhere: () => void;
+  /** 하던 주차 연습의 시범을 보기(true), 직접 해 보기(false) */
+  demo: (on: boolean) => void;
+  /** 하던 주차 연습에서 도움말을 켜거나 끄기 */
+  help: (on: boolean) => void;
   /** 출발 지점으로 돌아가 처음부터 */
   restart: () => void;
   /** 시험을 그만두고 결과 보기 */
@@ -75,6 +85,9 @@ const SOUNDS: [Loudness, string][] = [
   ['high', '크게'],
 ];
 
+/** 처음 화면에서 크게 고르는 것 */
+const PARK = { name: '주차 연습', about: '마트 주차장에서 후진 주차와 평행 주차를 해 봐요.' };
+
 const KEYS: [string[], string][] = [
   [['↑', '↓'], '가속 / 브레이크'],
   [['←', '→'], '핸들'],
@@ -109,7 +122,7 @@ export class Menu {
   }
 
   show(state: State): void {
-    const { page, driver, place, exam, goal, note = '' } = state;
+    const { page, driver, place, exam, park, goal, note = '' } = state;
     const others = this.buttons(state);
     // 시험 코스를 달리는 두 가지 방법이나, 계속하기
     const first = page === 'start' ? this.modes(driver?.records) : [others.shift()!];
@@ -124,6 +137,7 @@ export class Menu {
         page === 'start' && line('출발 지점: ', place),
         exam && line(`${MODES[exam.mode].name} 코스: `, spaced(exam.number)),
         exam && exam.score !== '' && line('지금 점수: ', exam.score),
+        park && line(park.demo ? '시범 보는 중: ' : '주차 연습: ', park.name),
         !exam && page === 'pause' && goal !== '' && line('목적지: ', goal),
         ...[note, this.actions.advice].filter(Boolean).map((text) => el('p', { className: 'note' }, text)),
         touchOnly() && el('p', { className: 'note' }, '키보드가 있는 PC에서 운전할 수 있어요.'),
@@ -162,18 +176,19 @@ export class Menu {
     return chip;
   }
 
-  /** 연습과 실전 */
-  private modes(records?: Record<Mode, string>): HTMLButtonElement[] {
-    return (['practice', 'real'] as const).map((mode) => {
-      const choice = button('', () => this.actions.course(mode), 'mode');
-      choice.append(el('b', {}, MODES[mode].name), el('span', {}, MODES[mode].about));
-      if (records?.[mode]) choice.append(el('em', {}, records[mode]));
+  /** 크게 고르는 것: 연습과 실전, 주차 연습 */
+  private modes(records?: Record<Mode | 'park', string>): HTMLButtonElement[] {
+    const card = (kind: Mode | 'park', { name, about }: { name: string; about: string }, choose: () => void) => {
+      const choice = button('', choose, `mode ${kind}`);
+      choice.append(el('b', {}, name), el('span', {}, about));
+      if (records?.[kind]) choice.append(el('em', {}, records[kind]));
       return choice;
-    });
+    };
+    return [...(['practice', 'real'] as const).map((mode) => card(mode, MODES[mode], () => this.actions.course(mode))), card('park', PARK, this.actions.park)];
   }
 
   private buttons(state: State): HTMLButtonElement[] {
-    const { page, exam, goal } = state;
+    const { page, exam, park, goal } = state;
     const { actions } = this;
     const home = button('처음 화면으로', actions.home);
     const rules = button('채점 기준', () => this.explain(state));
@@ -186,6 +201,18 @@ export class Menu {
       ];
     }
     const resume = button('계속하기', actions.resume, 'main');
+    if (park) {
+      const { demo, help } = park;
+      return [
+        resume,
+        button('처음부터 다시', actions.restart),
+        button(demo ? '직접 해 보기' : '시범 보기', () => actions.demo(!demo)),
+        button('다른 칸에서 하기', actions.elsewhere),
+        ...(demo ? [] : [button(help ? '도움말 끄기' : '도움말 켜기', () => actions.help(!help))]),
+        button('다른 주차 고르기', actions.park),
+        home,
+      ];
+    }
     const rescue = button('가까운 도로로 옮기기', actions.rescue);
     if (exam) {
       return [

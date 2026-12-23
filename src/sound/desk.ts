@@ -22,18 +22,22 @@ const SHOTS = {
 } satisfies Record<string, (rate: number) => Wave>;
 type Shot = keyof typeof SHOTS;
 
-/** 채점을 알리는 소리마다 음의 높이(Hz), 시작하는 때와 길이(초) */
+/** 채점을 알리는 소리와, 주차 연습에서 할 일이 바뀐 것을 알리는 소리(cue, 멈출 때는 halt)마다 음의 높이(Hz), 시작하는 때와 길이(초) */
 const NOTES = {
   fault: [[659, 0, 0.13], [440, 0.14, 0.26]],
   fail: [[330, 0, 0.2], [262, 0.22, 0.2], [196, 0.44, 0.6]],
   done: [[523, 0, 0.14], [659, 0.15, 0.14], [784, 0.3, 0.4]],
+  cue: [[880, 0, 0.09]],
+  halt: [[988, 0, 0.08], [988, 0.11, 0.14]],
 } as const satisfies Record<string, readonly (readonly [pitch: number, from: number, length: number])[]>;
 export type Notice = keyof typeof NOTES;
 /** 감점이 한꺼번에 여럿이거나 잇달아 부딪히면 한 번만 소리 낸다(초). */
 const SAME = 0.4;
+/** 뒤에 있는 것이 이 거리(m)보다 가까우면 이만큼(초)마다 삐 소리를 낸다. 아주 가까우면 이어서 들린다. */
+const SENSOR = { pitch: 1320, length: 0.085, every: [[0.35, 0.1], [0.6, 0.19], [0.9, 0.34], [Infinity, 0.6]] } as const;
 
 /** 줄곧 나는 소리의 크기 */
-const LOUD = { engine: 0.68, road: 0.3, wind: 0.3, passing: 0.5, skid: 0.5, shots: 0.4, notes: 0.22 };
+const LOUD = { engine: 0.68, road: 0.3, wind: 0.3, passing: 0.5, skid: 0.5, shots: 0.4, notes: 0.22, sensor: 0.13 };
 /** 이 회전수로 도는 소리를 만들어 두고, 가까운 둘을 섞는다. 하나만 쓰면 빨리 돌 때 장난감처럼 들린다. */
 const ENGINES = [850, 1750, 3400];
 /** 지나가는 차 가운데 가장 잘 들리는 것만큼만 들려준다. */
@@ -81,6 +85,8 @@ export interface Heard {
   others: readonly Passer[];
   /** 안내 음성이 말하는 중인지 */
   speaking: boolean;
+  /** 후진할 때 뒤에 있는 것까지의 거리(m). 멀거나 후진하지 않으면 null */
+  behind: number | null;
 }
 
 /** 틀어 놓은 소리 하나와 그 크기, 높이 */
@@ -107,6 +113,7 @@ export class Desk {
   private nagged = Infinity;
   private noted = -Infinity;
   private bumped = -Infinity;
+  private sensed = -Infinity;
 
   constructor(private readonly context: BaseAudioContext) {
     const { sampleRate: rate } = context;
@@ -155,6 +162,7 @@ export class Desk {
     this.hum(dt, heard.car);
     this.roll(heard.car);
     this.passBy(heard.car, heard.others);
+    this.sense(heard.behind);
     this.ease(this.drive.gain, heard.speaking ? DUCK : 1, 0.12);
   }
 
@@ -173,25 +181,37 @@ export class Desk {
     this.shoot('tock', TICK, 1, this.all, 0.41);
   }
 
-  /** 감점과 실격, 시험이 끝난 것을 알린다. */
+  /** 감점과 실격, 시험이 끝난 것, 할 일이 바뀐 것을 알린다. */
   notice(kind: Notice): void {
-    const { context } = this;
-    const now = context.currentTime;
+    const { currentTime: now } = this.context;
     if (kind === 'fault' && now - this.noted < SAME) return;
     this.noted = now;
-    for (const [pitch, from, length] of NOTES[kind]) {
-      const voice = context.createOscillator();
-      const gain = this.fader(0, this.all);
-      voice.type = 'triangle';
-      voice.frequency.value = pitch;
-      // 툭 끊기는 소리가 나지 않게 부드럽게 커졌다가 작아진다.
-      gain.gain.setValueAtTime(0, now + from);
-      gain.gain.linearRampToValueAtTime(LOUD.notes, now + from + 0.012);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + from + length);
-      voice.connect(gain);
-      voice.start(now + from);
-      voice.stop(now + from + length + 0.02);
-    }
+    for (const [pitch, from, length] of NOTES[kind]) this.tone(pitch, now + from, length, LOUD.notes);
+  }
+
+  /** at부터 length초 동안 나는 맑은 소리 */
+  private tone(pitch: number, at: number, length: number, loud: number): void {
+    const voice = this.context.createOscillator();
+    const gain = this.fader(0, this.all);
+    voice.type = 'triangle';
+    voice.frequency.value = pitch;
+    // 툭 끊기는 소리가 나지 않게 부드럽게 커졌다가 작아진다.
+    gain.gain.setValueAtTime(0, at);
+    gain.gain.linearRampToValueAtTime(loud, at + 0.012);
+    gain.gain.exponentialRampToValueAtTime(0.001, at + length);
+    voice.connect(gain);
+    voice.start(at);
+    voice.stop(at + length + 0.02);
+  }
+
+  /** 후방 감지기. 가까울수록 빨리 울린다. */
+  private sense(behind: number | null): void {
+    if (behind === null) return;
+    const { currentTime: now } = this.context;
+    const [, every] = SENSOR.every.find(([far]) => behind < far)!;
+    if (now - this.sensed < every) return;
+    this.sensed = now;
+    this.tone(SENSOR.pitch, now, SENSOR.length, LOUD.sensor);
   }
 
   /** 앞서 본 모습과 달라진 것마다 소리를 낸다. */

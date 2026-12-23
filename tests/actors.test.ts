@@ -44,7 +44,7 @@ describe('다른 차와 사람의 모양', () => {
 });
 
 describe('앞과 거울에 나눠 담기', () => {
-  const view: View = { x: 100, y: 50, heading: 0.7, gaze: 0.7, half: 45 * degrees };
+  const view: View = { x: 100, y: 50, heading: 0.7, gaze: 0.7, half: 45 * degrees, camera: false };
   /** 차의 앞에서 왼쪽으로 angle도, d미터 떨어진 자리 */
   const at = (angle: number, d: number) => ({ x: view.x + Math.cos(view.heading + angle * degrees) * d, y: view.y + Math.sin(view.heading + angle * degrees) * d });
 
@@ -54,6 +54,12 @@ describe('앞과 거울에 나눠 담기', () => {
       for (const angle of [180, 160, -150]) expect([seenFrom('front', view, at(angle, d), 2), seenFrom('back', view, at(angle, d), 2)], `${angle}도 ${d}m`).toEqual([false, true]);
       expect(seenFrom('front', view, at(90, d), 2) || seenFrom('back', view, at(90, d), 2)).toBe(false);
     }
+  });
+
+  it('후방 카메라를 켜면 차 옆 뒤쪽의 것까지 담는다', () => {
+    const film = { ...view, camera: true };
+    for (const angle of [125, -130]) expect([seenFrom('back', view, at(angle, 12), 1), seenFrom('back', film, at(angle, 12), 1)], `${angle}도`).toEqual([false, true]);
+    expect(seenFrom('back', film, at(60, 12), 1)).toBe(false);
   });
 
   it('바로 옆의 것은 양쪽에 다 담고, 고개를 돌리면 옆의 것이 화면에 담긴다', () => {

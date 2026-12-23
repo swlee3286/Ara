@@ -6,11 +6,12 @@ import { Surface } from '../src/car/surface';
 import { BAYS, besides, type BayKind } from '../src/map/lot';
 import { random } from '../src/map/random';
 import { buildShapes, type Shapes } from '../src/map/shapes';
-import { nameOf } from '../src/park/coach';
+import { nameOf, type Task } from '../src/park/coach';
 import { fitOf, fresh, grade, type SlipId } from '../src/park/judge';
 import { firstDrill, isDrill, Lesson, otherDrill, SLOW, startOf, TARGETS, type Drill } from '../src/park/lesson';
 import { placeOf } from '../src/park/path';
 import { Pupil } from '../src/park/robot';
+import { wordsOf } from '../src/park/words';
 import { touching } from '../src/traffic/cars';
 import { fillLot } from '../src/traffic/parked';
 
@@ -29,17 +30,19 @@ function begin(drill: Drill): { car: Car; lesson: Lesson; surface: Surface } {
   return { car, surface, lesson: new Lesson(drill, parked.map(({ box }) => box)) };
 }
 
-/** 시키는 대로만 하는 사람이 끝까지 한다. delay는 말을 듣고 움직이기까지 걸리는 시간(초) */
-function obey(drill: Drill, delay: number, limit = 90): { car: Car; lesson: Lesson; seconds: number } {
+/** 시키는 대로만 하는 사람이 끝까지 한다. delay는 말을 듣고 움직이기까지 걸리는 시간(초), rate는 1초에 그리는 장수 */
+function obey(drill: Drill, delay: number, rate = 60): { car: Car; lesson: Lesson; seconds: number; told: Task[] } {
   const { car, lesson } = begin(drill);
   const pupil = new Pupil(delay);
+  const told: Task[] = [];
   let seconds = 0;
   let bump: Bump | null = null;
-  for (; seconds < limit && lesson.task.act !== 'done'; seconds += 1 / 60) {
-    lesson.watch(car, bump, 1 / 60);
-    bump = car.advance(1 / 60, pupil.follow(lesson.task, car, 1 / 60));
+  for (; seconds < 90 && lesson.task.act !== 'done'; seconds += 1 / rate) {
+    lesson.watch(car, bump, 1 / rate);
+    if (!told.length || nameOf(lesson.task) !== nameOf(told[told.length - 1])) told.push(lesson.task);
+    bump = car.advance(1 / rate, pupil.follow(lesson.task, car, 1 / rate));
   }
-  return { car, lesson, seconds };
+  return { car, lesson, seconds, told };
 }
 
 const NAMES: Record<BayKind, string> = { reverse: '후진 주차', parallel: '평행 주차' };
@@ -72,6 +75,34 @@ describe.each(['reverse', 'parallel'] as const)('%s 연습', (kind) => {
         // 한 번 뒤로 가서 바로 들어간다.
         expect(lesson.story.turns, name).toBe(1);
       }
+    }
+  });
+
+  // 느린 컴퓨터에서는 1초에 10장만 그린다. 선생님도 그만큼 띄엄띄엄 본다.
+  it.each([[0, 60], [0.06, 60], [0.15, 10], [0.4, 10]])(`${NAMES[kind]}: 곧바로 움직이는 사람도, 느린 컴퓨터에서도 깎이지 않는다 (%s초, 1초에 %s장)`, (delay, rate) => {
+    for (const { id, at } of TARGETS[kind]) {
+      if (kind === 'reverse' && (at + rate) % 4) continue;
+      const { car, lesson } = obey({ bay: id, side: 'right', seed: 7 + id }, delay, rate);
+      expect(lesson.task.act, `${id}`).toBe('done');
+      expect(lesson.grade(car).slips, `${id}`).toEqual([]);
+    }
+  });
+
+  it(`${NAMES[kind]}: 화면에 적힌 키가 선생님이 시킨 일과 같고, 할 말이 빠지지 않는다`, () => {
+    const { told } = obey(firstDrill(kind), 0.3);
+    // 처음부터 끝까지 하는 동안 나오는 일
+    expect(told[0]).toMatchObject({ act: 'gear', gear: 1 });
+    expect(told.slice(-4).map(({ act }) => act)).toEqual(['lock', 'park', 'off', 'done']);
+    for (const task of told) {
+      const { text, why, voice } = wordsOf(task, kind, true);
+      const name = nameOf(task);
+      expect(text, name).not.toBe('');
+      const turning = ['turn', 'go', 'keep', 'touch'].includes(task.act) ? task.wheel : 0;
+      expect([text.includes('{←}'), text.includes('{→}')], name).toEqual([turning > 0, turning < 0]);
+      if (['gear', 'turn', 'go', 'keep'].includes(task.act)) expect(why, name).not.toBe('');
+      expect(voice === '', name).toBe(['keep', 'done'].includes(task.act));
+      // 목소리로 읽을 말에는 알파벳이나 키 이름이 없다.
+      expect(voice, name).toMatch(/^[가-힣 ,.]*$/);
     }
   });
 
@@ -142,7 +173,7 @@ describe('채점', () => {
   });
 
   it('칸의 선까지 남은 거리를 잰다', () => {
-    const { left, right, front, back } = fitOf(reverse, stood(reverse, 0, 0.1));
+    const { left, right, front, back } = fitOf(reverse, { u: 0, v: 0.1, turn: 0 });
     expect(left).toBeCloseTo(1.3 - 0.92 - 0.1, 6);
     expect(right).toBeCloseTo(1.3 - 0.92 + 0.1, 6);
     expect(front + back).toBeCloseTo(5.2 - 4.6, 6);

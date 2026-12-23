@@ -26,6 +26,7 @@ import type { Person } from '../traffic/people';
 import { CELL, Cells } from './cells';
 import { Forest } from './forest';
 import { Goalpost, type End } from './goalpost';
+import type { Bay } from './lot';
 import { SignalLamps } from './lamps';
 import type { Letters } from './letters';
 import { FOG, noiseTexture, REACH, SHADED, simplify, sunDirection, type Light } from './light';
@@ -33,8 +34,9 @@ import { MeshBuilder, WHITE } from './mesh';
 import { SunShadow } from './shadow';
 import type { Shapes } from './shapes';
 import { Sheet } from './sheet';
-import { casterSkin, farShadeSkin, groundSkin, letterSkin, maskSkin, OVERLAY, stainSkin, wallSkin } from './skin';
+import { casterSkin, farShadeSkin, glowSkin, groundSkin, letterSkin, maskSkin, OVERLAY, stainSkin, wallSkin } from './skin';
 import { bakeScenery, bakeSky, makeFarHills, makeSky } from './sky';
+import { Target } from './target';
 import { paintTextures, sharpen } from './textures';
 import type { Writing } from './writing';
 
@@ -119,6 +121,7 @@ export class World {
   private readonly forest: Forest;
   private readonly parts: Part[] = [];
   private readonly goalpost: Goalpost;
+  private readonly target: Target;
   /** 다른 차와 걷는 사람. 앞을 볼 때 보일 것과 거울에 비칠 것을 따로 담는다. */
   private readonly fleet: Fleet;
   private readonly throng: Throng;
@@ -166,8 +169,10 @@ export class World {
 
     const { board, words, caster } = (this.goalpost = new Goalpost(shapes.roads.map, shapes.walls, shapes.plants, letters, { board: solid, words: text, caster: back }));
     [board.renderOrder, words.renderOrder] = [ORDER.solid, ORDER.text];
-    scene.add(board, words);
-    shadow.add(caster);
+    const target = (this.target = new Target({ ground: glowSkin('#ffc21a', onLand), arrow: solid, caster: back }));
+    [target.ground.renderOrder, target.arrow.renderOrder] = [ORDER.words, ORDER.solid];
+    scene.add(board, words, target.ground, target.arrow);
+    shadow.add(caster, target.caster);
 
     this.forest = new Forest(renderer, light, shapes.plants, sharp, ORDER, (vertex) => farShadeSkin(light, tint, onceOnLand, vertex));
     shadow.add(...this.forest.casters);
@@ -300,8 +305,17 @@ export class World {
 
   /** 도착하는 자리에 표지를 세운다. 정한 곳이 없으면(null) 치운다. */
   mark(end: End | null): void {
-    // 그림자는 다음에 그릴 때 새로 만든다.
-    if (this.goalpost.show(end) && !this.detail.plain) this.light.shadowSpot.value.x = Infinity;
+    if (this.goalpost.show(end)) this.reshade();
+  }
+
+  /** 주차 연습에서 세울 칸을 알려 준다. null이면 치운다. */
+  aim(bay: Bay | null): void {
+    if (this.target.show(bay)) this.reshade();
+  }
+
+  /** 세운 것이 바뀌었으니 다음에 그릴 때 그림자를 새로 만든다. */
+  private reshade(): void {
+    if (!this.detail.plain) this.light.shadowSpot.value.x = Infinity;
   }
 
   /** 신호등을 그때의 불빛으로 바꾼다. time은 신호가 돌기 시작한 뒤 지난 시간(초) */

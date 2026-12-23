@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import type { FailId, FaultId } from '../src/scoring/items';
 import type { Verdict } from '../src/scoring/judge';
-import { driver, enter, feat, join, LATELY, leave, licensed, NOBODY, often, parse, ranking, tally, tidy, type Exam, type Family, type Mode } from '../src/scoring/records';
+import { driver, enter, enterPark, feat, featPark, join, LATELY, leave, licensed, NOBODY, often, parse, ranking, tally, tallyPark, tidy, type Exam, type Family, type Mode, type Park } from '../src/scoring/records';
 
 let clock = 0;
 const exam = (score: number, verdict: Verdict, { mode = 'real', course = '20631592', wrong = [] }: { mode?: Mode; course?: string; wrong?: (FaultId | FailId)[] } = {}): Exam => ({ at: ++clock, mode, course, score, verdict, wrong });
@@ -29,7 +29,7 @@ describe('가족 기록', () => {
     expect(driver(all)!.name).toBe('아빠');
     expect(join(all, '  ')).toBe(all);
     // 다른 사람을 지워도 고른 사람은 그대로이다.
-    expect(leave(all, '엄마')).toEqual({ people: [{ name: '아빠', exams: [] }], who: '아빠' });
+    expect(leave(all, '엄마')).toEqual({ people: [{ name: '아빠', exams: [], parks: [] }], who: '아빠' });
     expect(leave(all, '아빠').who).toBeNull();
     expect(driver(leave(all, '아빠'))).toBeNull();
   });
@@ -120,5 +120,42 @@ describe('가족 기록', () => {
     const many = person(Array.from({ length: 330 }, (_, i) => exam(i % 100, 'pass')));
     expect(many.exams).toHaveLength(300);
     expect(many.exams.at(-1)!.score).toBe(29);
+  });
+});
+
+describe('주차 연습의 기록', () => {
+  const park = (score: number, more: Partial<Park> = {}): Park => ({ at: ++clock, kind: 'reverse', help: true, score, passed: score >= 80, crashed: false, seconds: 40, ...more });
+  const parker = (parks: Park[]) => driver(parks.reduce(enterPark, join(NOBODY, '아빠')))!;
+
+  it('후진 주차와 평행 주차를 따로 세고, 부딪힌 연습은 최고 점수에 넣지 않는다', () => {
+    const me = parker([park(70), park(95), park(100, { crashed: true, passed: false }), park(85, { kind: 'parallel' })]);
+    expect(tallyPark(me, 'reverse')).toEqual({ taken: 3, passed: 1, best: 95 });
+    expect(tallyPark(me, 'parallel')).toEqual({ taken: 1, passed: 1, best: 85 });
+    // 시험 기록에는 섞이지 않는다.
+    expect(tally(me, 'practice').taken).toBe(0);
+  });
+
+  it('도움말 없이 처음 합격한 것과 새 최고 점수를 알아본다', () => {
+    const parks = [park(90), park(85, { help: false }), park(95, { help: false }), park(100, { crashed: true, passed: false }), park(80, { kind: 'parallel', help: false })];
+    const me = parker(parks);
+    expect(parks.map((it) => featPark(me, it))).toEqual([
+      { alone: false, beaten: null },
+      { alone: true, beaten: null },
+      { alone: false, beaten: 90 },
+      { alone: false, beaten: null },
+      { alone: true, beaten: null },
+    ]);
+  });
+
+  it('저장했다가 읽으면 그대로이고, 주차 연습이 생기기 전의 기록도 읽는다', () => {
+    const all = enterPark(join(NOBODY, '아빠'), park(90));
+    expect(parse(JSON.stringify(all))).toEqual(all);
+    // 같은 연습을 두 번 적지 않는다.
+    expect(enterPark(all, all.people[0].parks[0])).toEqual(all);
+    const old = parse(JSON.stringify({ people: [{ name: '엄마', exams: [exam(80, 'pass')] }], who: '엄마' }));
+    expect(old.people[0]).toMatchObject({ name: '엄마', parks: [] });
+    expect(old.people[0].exams).toHaveLength(1);
+    const broken = parse(JSON.stringify({ people: [{ name: '나', exams: [], parks: [null, { score: 90 }, { ...park(90), kind: '?' }, { ...park(500) }, park(75)] }], who: '나' }));
+    expect(broken.people[0].parks.map(({ score }) => score)).toEqual([75]);
   });
 });

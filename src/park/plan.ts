@@ -41,10 +41,10 @@ const CLOSE = { from: 0.4, weight: 12 };
 /** 이보다 가까이는 지나가지 않는다(m). 이미 더 가까이 있으면 지금보다 slack만큼 더 붙는 데까지 봐준다. */
 export const MARGIN = { most: 0.2, slack: 0.03 };
 /**
- * 다 들어왔을 때 옆으로 치우쳐도 되는 거리(m)와 각도(라디안). 곧게 들어갈 길이 남아 있으면 가면서 바로잡을 수 있어 m마다 more씩, most까지 봐준다.
- * weight는 치우친 만큼 매기는 값
+ * 다 들어왔을 때 옆으로 치우쳐도 되는 거리(m). 곧게 들어갈 길이 남아 있으면 가면서 바로잡을 수 있어 m마다 more씩, most까지 봐준다.
+ * weight는 치우친 만큼 매기는 값. 나란히 세우는 칸은 폭이 좁아 더 꼼꼼히 맞춘다.
  */
-export const GOOD = { side: 0.2, more: 0.04, most: 0.3, turn: 0.045, weight: 45 };
+const GOOD = { side: 0.2, more: 0.04, most: 0.3, weight: { reverse: 45, parallel: 140 } };
 /** 길을 정할 때 세울 자리보다 이만큼(m) 앞이나 뒤에 서도 된다. */
 const ALONG = { reverse: { short: 0.14, over: 0.1 }, parallel: { short: 0.8, over: 0.2 } };
 /** 나란히 세울 때 다 돌고 나서 곧게 물러날 길이(m)와 그 가장 짧은 값. 이동안 자세를 바로잡는다. */
@@ -122,12 +122,14 @@ export class Planner {
   /** 세울 자리보다 앞이나 뒤에 서도 되는 거리 */
   private readonly along: { short: number; over: number };
   private readonly entries: Entry[];
+  private readonly weight: number;
   /** 이보다 가까이 지나가지 않는다. */
   private margin = 0;
 
   constructor(private readonly room: Room) {
     const parallel = room.bay.kind === 'parallel';
     this.along = ALONG[room.bay.kind];
+    this.weight = GOOD.weight[room.bay.kind];
     this.entries = [{ kind: 'swing', bend: 0 }, { kind: 'wait', bend: 0 }, ...(parallel ? [0, ...BENDS].map((bend): Entry => ({ kind: 'slide', bend })) : [])];
   }
 
@@ -162,7 +164,7 @@ export class Planner {
       now = leg;
       end = follow(end, leg, leg.length);
     }
-    cost += GOOD.weight * end.v ** 2;
+    cost += this.weight * end.v ** 2;
     if (cost >= most) return null;
     const gap = this.nearest(legs, spot);
     if (gap < this.margin) return null;

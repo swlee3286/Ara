@@ -1,5 +1,5 @@
 /** 벽, 땅, 글자의 겉면 */
-import { BackSide, CustomBlending, DoubleSide, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
+import { BackSide, Color, CustomBlending, DoubleSide, OneMinusSrcAlphaFactor, ShaderMaterial, SrcAlphaFactor, SrcColorFactor, ZeroFactor, type IUniform, type Material, type ShaderMaterialParameters, type Texture } from 'three';
 import { layerIndex } from './layers';
 import { BRIGHT, daylit, glsl, REACH, sunDirection, type Light } from './light';
 import { LAYER, PAINT } from './mesh';
@@ -159,6 +159,17 @@ export const stainSkin = (rest: ShaderMaterialParameters): Material =>
     vertexShader: `varying vec3 vPaint;\nvoid main() {\n  vPaint = ${PAINT};\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}`,
     fragmentShader: 'varying vec3 vPaint;\nvoid main() {\n  gl_FragColor = vec4(vPaint, 1.0);\n}',
   });
+
+/** 땅에 칠한, 그늘에서도 밝은 표시. 진하기는 무늬 자리의 가로값이다. */
+export const glowSkin = (hex: string, rest: ShaderMaterialParameters): Material => {
+  const { r, g, b } = new Color(hex).convertLinearToSRGB();
+  return new ShaderMaterial({
+    ...OVERLAY,
+    ...rest,
+    vertexShader: 'varying float vInk;\nvoid main() {\n  vInk = uv.x;\n  gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.0);\n}',
+    fragmentShader: `varying float vInk;\nvoid main() {\n  gl_FragColor = vec4(${glsl([r, g, b])}, vInk);\n}`,
+  });
+};
 
 /** 색은 칠하지 않고 깊이와 표시(스텐실)만 남기는 겉면 */
 export const maskSkin = (rest: ShaderMaterialParameters): Material =>

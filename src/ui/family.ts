@@ -1,9 +1,9 @@
 /** 누가 운전하는지 고르는 화면. 사람마다 면허증 한 장이 있고, 그 위에 기록이 적혀 있다. */
 import { nameOf } from '../scoring/items';
-import { driver, join, LATELY, leave, licensed, LONGEST, NOBODY, often, parse, tally, tidy, type Family, type Person, type Tally } from '../scoring/records';
+import { driver, join, LATELY, leave, licensed, LONGEST, NOBODY, often, parse, tally, tallyPark, tidy, type Family, type Person, type Tally } from '../scoring/records';
 import { button, el, find } from './dom';
 import { icon } from './icons';
-import { MODES } from './mode';
+import { KINDS, MODES } from './mode';
 
 /** 이 컴퓨터의 이 브라우저에만 저장한다. */
 const SAVED = 'ara.family';
@@ -60,6 +60,15 @@ const date = (at: number): string => {
 /** 한 가지 방법으로 본 시험을 한 줄로. 아직 보지 않았으면 빈 글자 */
 export const summary = ({ taken, passed, best }: Tally): string => (taken ? `${best === null ? '' : `최고 ${best}점 · `}${taken}번 중 ${passed}번 합격` : '');
 
+/** 두 가지 주차의 최고 점수를 한 줄로. 아직 하지 않았으면 빈 글자 */
+export const parkSummary = (person: Person): string =>
+  (['reverse', 'parallel'] as const)
+    .flatMap((kind) => {
+      const { taken, best } = tallyPark(person, kind);
+      return taken ? [`${KINDS[kind].name.split(' ')[0]} ${best === null ? '실격' : `최고 ${best}점`}`] : [];
+    })
+    .join(' · ');
+
 /** 면허증 사진 자리의 사람 그림 */
 export const face = (): SVGSVGElement => icon([{ d: 'M12 3.500a5 5 0 0 1 0 10a5 5 0 0 1 0-10M1.500 24c0-6 4.500-8.500 10.500-8.500s10.500 2.500 10.500 8.500z' }], 0);
 
@@ -74,6 +83,7 @@ export function license(person: Person): { learner: boolean; parts: HTMLElement[
       el('span', { className: 'photo' }, face()),
       el('span', { className: 'name' }, el('b', {}, person.name), since === null ? '실전에서 합격하면 운전 면허가 나와요.' : `${date(since)} 합격`),
       ...(['real', 'practice'] as const).map((mode) => el('span', { className: 'line' }, el('i', { className: mode }, MODES[mode].name), summary(tally(person, mode)) || '아직 안 봤어요')),
+      ...(person.parks.length ? [el('span', { className: 'line' }, el('i', { className: 'park' }, '주차'), parkSummary(person))] : []),
       ...(person.exams.length
         ? [el('span', { className: 'often' }, el('small', {}, `자주 틀리는 것 (최근 ${LATELY}번)`), ...(wrong.length ? wrong.map(({ id, count }) => el('span', {}, nameOf(id), el('em', {}, `${count}번`))) : [el('span', {}, '틀린 것이 없어요!')]))]
         : []),

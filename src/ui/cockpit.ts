@@ -49,12 +49,14 @@ export class Cockpit {
   private readonly shade: Mesh;
   private readonly lever: Mesh;
   private readonly lamps: Record<'left' | 'right', Mesh>;
+  /** 가운데 화면에 나오는 것: 네비게이션이나, 후진할 때의 후방 카메라 */
+  private readonly screens: Record<'navi' | 'rear', Mesh>;
   private tilt = 0;
 
   constructor(
     private readonly cabin: CabinLight,
     light: Light,
-    mirrors: Record<MirrorName, Texture>,
+    mirrors: Record<MirrorName | 'rear', Texture>,
     map: MapData,
     sharp: number,
   ) {
@@ -81,7 +83,9 @@ export class Cockpit {
       this.add(new Mesh(sheet(roundRect(w, h, round, 8), w, h, true), pictureSkin(mirrors[name], [0.9, 0.92, 0.94])), ORDER.screens, place(at, FACE));
     }
     this.add(new Mesh(sheet(roundRect(CLUSTER.w, CLUSTER.h, 0.012), CLUSTER.w, CLUSTER.h), pictureSkin(this.cluster.texture)), ORDER.screens, CLUSTER.at);
-    this.add(new Mesh(sheet(roundRect(SCREEN.w, SCREEN.h, 0.007), SCREEN.w, SCREEN.h), pictureSkin(this.navi.texture)), ORDER.screens, SCREEN.at);
+    // 후방 카메라는 거울처럼 좌우를 뒤집어 보여 준다. 그래야 화면의 왼쪽이 차의 왼쪽이다.
+    const screen = (picture: Texture, flipped: boolean) => this.add(new Mesh(sheet(roundRect(SCREEN.w, SCREEN.h, 0.007), SCREEN.w, SCREEN.h, flipped), pictureSkin(picture)), ORDER.screens, SCREEN.at);
+    this.screens = { navi: screen(this.navi.texture, false), rear: screen(mirrors.rear, true) };
     this.glass.add(new Mesh(buildGlass(), glassSkin()));
 
     // 사이드미러에 달린 방향지시등
@@ -136,6 +140,8 @@ export class Cockpit {
     this.lever.position.set(0, 0, 0.345 * (Math.cos(this.tilt) - 1)).add(new Vector3(0, -Math.sin(this.tilt) * 0.345, 0));
     this.lamps.left.visible = dials.lit === 'left';
     this.lamps.right.visible = dials.lit === 'right';
+    this.screens.rear.visible = dials.engine && dials.gear === 'R';
+    this.screens.navi.visible = !this.screens.rear.visible;
     this.cluster.show(dials, dt);
   }
 }

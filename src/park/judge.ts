@@ -6,7 +6,7 @@
  */
 import { BODY, type Gear, type Obstacle } from '../car/car';
 import type { Bay, BayKind } from '../map/lot';
-import { restOf, spotOf } from './path';
+import { restOf, spotOf, type Spot } from './path';
 
 export const FULL = 100;
 export const PASS = 80;
@@ -64,17 +64,11 @@ export interface Marks {
   fit: Fit;
 }
 
-const LIMIT = { out: 0.04, side: 0.25, skew: [3, 7], seconds: 120 };
+/** 봐주는 크기: 선 밖으로 나간 거리(m), 한쪽으로 치우친 거리(m), 비뚤어진 각도(도), 걸린 시간(초) */
+export const LIMIT = { out: 0.04, side: 0.25, skew: [3, 7], seconds: 120 };
 const degrees = 180 / Math.PI;
 
-interface Stood {
-  x: number;
-  y: number;
-  heading: number;
-}
-
-export function fitOf(bay: Bay, car: Stood): Fit {
-  const { u, v, turn } = spotOf(bay, car);
+export function fitOf(bay: Bay, { u, v, turn }: Spot): Fit {
   const [c, s] = [Math.cos(turn), Math.sin(turn)];
   const corners = [BODY.front, -BODY.back].flatMap((f) => [BODY.side, -BODY.side].map((left) => [u + restOf(bay) + c * f - s * left, v + s * f + c * left]));
   const [us, vs] = [corners.map(([out]) => out), corners.map(([, left]) => left)];
@@ -86,8 +80,8 @@ const cm = (m: number): number => Math.round(Math.abs(m) * 100);
 const lasted = (seconds: number): string => `${Math.floor(seconds / 60)}분 ${Math.floor(seconds % 60)}초`;
 
 /** 시동을 끈 차를 채점한다. */
-export function grade(bay: Bay, car: Stood & { gear: Gear; parking: boolean }, { seconds, crash, curb }: Story): Marks {
-  const fit = fitOf(bay, car);
+export function grade(bay: Bay, car: { x: number; y: number; heading: number; gear: Gear; parking: boolean }, { seconds, crash, curb }: Story): Marks {
+  const fit = fitOf(bay, spotOf(bay, car));
   const slips: Slip[] = [];
   const mark = (id: SlipId, points: number, why: string) => slips.push({ id, points, why });
   if (crash) mark('crash', 0, `${WHAT[crash] ?? '벽이나 기둥에'} 부딪혔어요. 진짜 시험이면 바로 실격이에요.`);
