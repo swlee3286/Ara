@@ -839,8 +839,9 @@ kbd + kbd {
 }
 
 .card {
+  --side: 30px;
   width: min(640px, 100%);
-  padding: 26px 30px 24px;
+  padding: 26px var(--side) 24px;
   border-radius: 14px;
   background: var(--panel);
 }
@@ -972,8 +973,8 @@ kbd + kbd {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin: -26px -30px 0;
-  padding: 18px 30px 14px;
+  margin: -26px calc(-1 * var(--side)) 0;
+  padding: 18px var(--side) 14px;
   border-radius: 14px;
   background: var(--panel);
 }
@@ -1632,9 +1633,34 @@ kbd + kbd {
 }
 
 @media (max-width: 640px) {
+  .card {
+    --side: 18px;
+  }
+
   .card dl,
   .criteria ul {
     grid-template-columns: 1fr;
+  }
+
+  .choices {
+    flex-wrap: wrap;
+  }
+
+  .choices > div,
+  .choices button {
+    flex: 1;
+  }
+
+  .choices button {
+    padding-inline: 0;
+  }
+
+  .choices small {
+    width: 100%;
+  }
+
+  .choices small:empty {
+    display: none;
   }
 
   .zoom {
