@@ -27,8 +27,8 @@ const BRANCH = 45;
 export interface Around {
   readonly cars: readonly { readonly x: number; readonly y: number; readonly z: number; readonly speed: number; readonly box: Box }[];
   readonly people: readonly { readonly x: number; readonly y: number }[];
-  /** 횡단보도(zebra)를 건너는 사람마다, (x, y)를 지나기까지 남은 거리와 within보다 가까이 다가온 뒤 지난 시간 */
-  passing(zebra: number, x: number, y: number, within: number): { gap: number; since: number }[];
+  /** 횡단보도(zebra)를 건너는 사람마다, (x, y)를 지나기까지 남은 거리와 within보다 가까이 다가온 뒤 지난 시간, 멈춰 서 있는지 */
+  passing(zebra: number, x: number, y: number, within: number): { gap: number; since: number; still: boolean }[];
   /** 상자에 닿는 벽이나 기둥이 있는지 */
   wall(box: Box): boolean;
 }
@@ -219,8 +219,9 @@ export class Moment {
       const [dx, dy] = [other.x - front.x, other.y - front.y];
       if (Math.abs(dx) > 60 || Math.abs(dy) > 60 || Math.abs(other.z - car.z) > 2.5) continue;
       const { box } = other;
-      // 같은 길 위의 차는 길을 따라 재고, 아니면 내가 보는 쪽으로 곧게 잰다.
-      const spot = way?.at(box.x, box.y, box.z, 0);
+      // 같은 길 위의 차는 길을 따라 재고, 길이 끝난 곳 너머나 다른 길의 차는 내가 보는 쪽으로 곧게 잰다.
+      const on = way?.at(box.x, box.y, box.z, 0);
+      const spot = on && on.q > 0.01 && on.q < way!.road.length - 0.01 ? on : null;
       const turn = wrapAngle(box.heading - (spot ? way!.heading(spot.q) : car.heading));
       const [tc, ts] = [Math.cos(turn), Math.sin(turn)];
       const [f, r] = spot ? [spot.q - this.nose, spot.u - this.u] : [dx * c + dy * s, dx * s - dy * c];

@@ -383,7 +383,7 @@ describe('정지선 앞에서 갈라지는 옆길', () => {
     if (!link || !main) return [];
     const [on] = ways.between(from, main);
     const next = ways.from(main).find((t) => t.from === on.to && t.kind === 'straight') ?? ways.from(main).find((t) => t.from === on.to)!;
-    return [{ name: `${from.road.name} ${from.road.id}`, main, stop: main.stops[0], slip: [link], straight: [on, next] }];
+    return [{ name: `${from.road.name} ${from.road.id}`, from, main, stop: main.stops[0], slip: [link], straight: [on, next] }];
   });
 
   /** 큰길에서 어느 쪽으로도 갈 수 없을 때 지나간다. wait를 주면 앞 범퍼가 큰길의 정지선을 그만큼(m) 넘은 곳에서 줄을 섰다가 간다. */
@@ -413,6 +413,21 @@ describe('정지선 앞에서 갈라지는 옆길', () => {
     for (const place of places) {
       for (const off of [-0.4, 0, 0.4]) expect(about(pass(place, path(place.slip, off))), `${place.name} ${off}`).toEqual([]);
       for (const wait of [0.4, 1]) expect(about(pass(place, path(place.slip), wait)), `${place.name} 줄서기 ${wait}`).toEqual([]);
+    }
+  });
+
+  it('갈라지는 곳 바로 앞에서 앞차를 기다리는 것은 괜찮다', () => {
+    for (const { name, from } of places) {
+      // 도로가 끝나는 곳에 서 있어서, 앞차는 다음 도로에 있다.
+      const [x, y] = from.lanes[0].pts.at(-1)!;
+      const heading = from.heading(from.road.length);
+      const more = from.road.length - 2 - from.at(x, y, 0)!.q;
+      const t = new Examinee(town);
+      t.at([x + Math.cos(heading) * more, y + Math.sin(heading) * more], (heading * 180) / Math.PI);
+      Object.assign(t.car, { belt: true, engine: true, gear: 'D', parking: false });
+      t.others = [{ x: t.car.x + Math.cos(heading) * 7, y: t.car.y + Math.sin(heading) * 7, heading, speed: 0 }];
+      t.wait(25);
+      expect(t.marks.filter((id) => id === 'late' || id === 'delay'), name).toEqual([]);
     }
   });
 
@@ -646,6 +661,26 @@ describe('둘레와의 거리', () => {
     only(pass(-3, 5));
     // 멈출 수 없을 만큼 가까울 때 뛰어든 사람은 어쩔 수 없다.
     only(pass(3, 1));
+  });
+
+  it('횡단보도 위에서 멈췄다가, 서서 기다려 주는 사람 앞으로 빠져나가는 것은 괜찮다', () => {
+    const zebra = map.crosswalks.findIndex((c) => c.junction < 0);
+    const { s, width } = map.crosswalks[zebra];
+    const line = map.roads[east].pts[0][0] + s;
+    // 앞 범퍼가 횡단보도의 edge(m) 지점에 있을 때 멈춘다.
+    const leave = (edge: number, still: boolean) => {
+      const stop = line - width / 2 + edge - BODY.front;
+      const t = go().off(E(30, 2), 0);
+      t.clock = t.when(east, 1, 'straight', 'go') + 1;
+      t.stop([E(55, 2), E(stop, 2)], 45);
+      t.walkers = [{ zebra, gap: () => 2, since: 5, still }];
+      t.wait(1).go([E(stop, 2), E(330, 2)], 45);
+      return t.marks.filter((id) => id === 'walker');
+    };
+    expect(leave(1.5, true)).toEqual([]);
+    expect(leave(1.5, false)).toEqual(['walker']);
+    // 횡단보도에 들어서기 전이면 서 있는 사람 앞으로도 지나갈 수 없다.
+    expect(leave(-1, true)).toEqual(['walker']);
   });
 });
 

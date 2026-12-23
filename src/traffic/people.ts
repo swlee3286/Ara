@@ -198,14 +198,14 @@ export class People implements Walkers {
 
   /**
    * 이 횡단보도를 건너는 사람마다, (x, y)를 지나기까지 남은 거리(m, 지나갔으면 음수)와
-   * within보다 가까이 다가온 뒤 지난 시간(초)
+   * within보다 가까이 다가온 뒤 지난 시간(초), 멈춰 서 있는지
    */
-  passing(zebra: number, x: number, y: number, within: number): { gap: number; since: number }[] {
+  passing(zebra: number, x: number, y: number, within: number): { gap: number; since: number; still: boolean }[] {
     const crossing = this.crossings.get(zebra);
     const walkers = ((crossing && this.onCrossing.get(crossing)) ?? []).filter((p) => p.mode === 'cross');
-    return walkers.map(({ gate, t, pace }) => {
+    return walkers.map(({ gate, t, pace, speed }) => {
       const gap = project(crossing!, gate!.end, x, y)[0] - t;
-      return { gap, since: Math.min(t, within - gap) / pace };
+      return { gap, since: Math.min(t, within - gap) / pace, still: speed < 0.3 };
     });
   }
 

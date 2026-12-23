@@ -51,6 +51,8 @@ export class Space implements Rule {
   private clear = 0;
   /** 지금 지나고 있는, 이미 판정한 횡단보도 */
   private crossed = -1;
+  /** 앞 범퍼가 올라선 채로 멈춘 적이 있는, 지금 지나고 있는 횡단보도 */
+  private caught = -1;
 
   constructor({ map }: Ways) {
     this.zebras = map.crosswalks.map((c, id) => {
@@ -131,12 +133,18 @@ export class Space implements Rule {
       return t > -0.5 && t < length + 0.5 && Math.abs(x * dir[1] - y * dir[0]) < half;
     });
     if (!zebra) {
-      this.crossed = -1;
+      this.crossed = this.caught = -1;
       return;
     }
+    if (v === 0) this.caught = zebra.id;
     if (this.crossed === zebra.id || v < WALK.speed) return;
-    const met = around.passing(zebra.id, front.x, front.y, WALK.near).find(({ gap, since }) => {
-      if (gap < -WALK.past || gap > WALK.near) return false;
+    const near = around.passing(zebra.id, front.x, front.y, WALK.near).filter(({ gap }) => gap >= -WALK.past && gap <= WALK.near);
+    // 횡단보도 위에서 멈췄으면, 사람들이 서서 기다려 줄 때 빠져나가면 된다.
+    if (this.caught === zebra.id && near.every(({ still }) => still)) {
+      this.crossed = zebra.id;
+      return;
+    }
+    const met = near.some(({ since }) => {
       const then = now.ago(since);
       return run - then.run > WALK.react * then.v + then.v ** 2 / (2 * WALK.brake) + WALK.spare;
     });

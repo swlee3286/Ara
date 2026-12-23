@@ -25,11 +25,12 @@ export interface Other {
   speed: number;
 }
 
-/** 횡단보도를 건너는 사람. (x, y)를 지나기까지 남은 거리와 그렇게 가까워진 뒤 지난 시간 */
+/** 횡단보도를 건너는 사람. (x, y)를 지나기까지 남은 거리와 그렇게 가까워진 뒤 지난 시간, 멈춰 서 있는지 */
 export interface Walker {
   zebra: number;
   gap: (x: number, y: number) => number;
   since: number;
+  still?: boolean;
 }
 
 type Act = [at: number, act: () => void];
@@ -61,7 +62,7 @@ export class Examinee {
         return others().map((o) => ({ ...o, z: 0, box: { ...o, z: 0, ...BODY } }));
       },
       people: [],
-      passing: (zebra, x, y) => walkers().filter((w) => w.zebra === zebra).map(({ gap, since }) => ({ gap: gap(x, y), since })),
+      passing: (zebra, x, y) => walkers().filter((w) => w.zebra === zebra).map(({ gap, since, still = false }) => ({ gap: gap(x, y), since, still })),
       wall: ({ x, y }) => this.walls.some((w) => Math.abs(w.x - x) < w.front && Math.abs(w.y - y) < w.side),
     };
     this.judge = new Judge(this.ways, around);
